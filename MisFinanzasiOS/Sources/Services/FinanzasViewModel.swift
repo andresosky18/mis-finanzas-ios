@@ -302,6 +302,9 @@ final class FinanzasViewModel: ObservableObject {
         }
 
         RegistroPagosWalletEngine.requestNotificationPermissionIfNeeded()
+        if #available(iOS 16.0, *) {
+            MisFinanzasShortcutsProvider.updateAppShortcutParameters()
+        }
 
         // Escuchar pagos registrados en segundo plano por AppIntents (Apple Watch / Apple Pay / SMS Bancario)
         NotificationCenter.default.addObserver(

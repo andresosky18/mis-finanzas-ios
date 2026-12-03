@@ -10,86 +10,51 @@ permissions:
 
 jobs:
   build-ios-ipa:
-    name: Compilar App Nativa SwiftUI (.ipa para SideStore)
+    name: Compilar App Nativa SwiftUI (.ipa con AppIntents para SideStore)
     runs-on: macos-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Compilar Binario Nativo iOS (SwiftUI arm64 + SDK 26 Liquid Glass) y Empaquetar .ipa
+      - name: Instalar XcodeGen
+        run: brew install xcodegen
+
+      - name: Generar Proyecto Xcode y Compilar .ipa Nativo con Metadata.appintents
         working-directory: MisFinanzasiOS
         run: |
           set -e
-          SDK_PATH=$(xcrun --sdk iphoneos --show-sdk-path)
-          echo "Usando iOS SDK: $SDK_PATH"
+          xcodegen generate
 
-          rm -rf Payload MisFinanzas.ipa build_consts
-          mkdir -p Payload/MisFinanzas.app build_consts
+          rm -rf build Payload MisFinanzas.ipa
+          xcodebuild \
+            -project MisFinanzas.xcodeproj \
+            -scheme MisFinanzas \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
 
-          if ! xcrun --sdk iphoneos swiftc \
-            -target arm64-apple-ios16.0 \
-            -sdk "$SDK_PATH" \
-            -O \
-            -parse-as-library \
-            Sources/MisFinanzasApp.swift \
-            Sources/Models/FinanzasModels.swift \
-            Sources/Services/FinanzasViewModel.swift \
-            Sources/Services/ApplePayShortcutsIntent.swift \
-            Sources/Views/LiquidGlassTheme.swift \
-            Sources/Views/MainTabView.swift \
-            Sources/Views/ResumenView.swift \
-            Sources/Views/QuincenaView.swift \
-            Sources/Views/TarjetasView.swift \
-            Sources/Views/DeudasView.swift \
-            Sources/Views/MetasView.swift \
-            -o Payload/MisFinanzas.app/MisFinanzas 2> build_err.log; then
-              cat build_err.log
-              ERR_MSG=$(cat build_err.log | tr '\n' ' ')
-              echo "::error::$ERR_MSG"
-              exit 1
+          APP_PATH="build/Build/Products/Release-iphoneos/MisFinanzas.app"
+          test -d "$APP_PATH"
+          echo "=== Contenido de MisFinanzas.app generado por Xcode ==="
+          find "$APP_PATH" -maxdepth 3
+
+          # Verificar que Xcode haya generado Metadata.appintents para Atajos con iPhone bloqueado
+          if [ ! -d "$APP_PATH/Metadata.appintents" ]; then
+            echo "::error::Metadata.appintents no se generó dentro de MisFinanzas.app"
+            exit 1
           fi
 
-          # Generar metadatos de AppIntents para que las acciones en segundo plano (con iPhone bloqueado) aparezcan en Atajos iOS 27
-          (
-            xcrun --sdk iphoneos swiftc \
-              -target arm64-apple-ios16.0 \
-              -sdk "$SDK_PATH" \
-              -typecheck \
-              -parse-as-library \
-              -primary-file Sources/Services/ApplePayShortcutsIntent.swift \
-              Sources/MisFinanzasApp.swift \
-              Sources/Models/FinanzasModels.swift \
-              Sources/Services/FinanzasViewModel.swift \
-              Sources/Views/LiquidGlassTheme.swift \
-              Sources/Views/MainTabView.swift \
-              Sources/Views/ResumenView.swift \
-              Sources/Views/QuincenaView.swift \
-              Sources/Views/TarjetasView.swift \
-              Sources/Views/DeudasView.swift \
-              Sources/Views/MetasView.swift \
-              -Xfrontend -emit-const-values-path -Xfrontend build_consts/ApplePayShortcutsIntent.swiftconstvalues && \
-            xcrun appintentsmetadataprocessor \
-              --output Payload/MisFinanzas.app \
-              --compile-time-extraction \
-              --bundle-identifier MisFinanzas \
-              --target-triple arm64-apple-ios16.0 \
-              --sdk-root "$SDK_PATH" \
-              --binary-file Payload/MisFinanzas.app/MisFinanzas \
-              --source-files Sources/Services/ApplePayShortcutsIntent.swift \
-              --swift-const-vals build_consts/ApplePayShortcutsIntent.swiftconstvalues
-          ) || echo "Aviso: appintentsmetadataprocessor omitido, continuando empaquetado"
+          mkdir -p Payload
+          cp -R "$APP_PATH" Payload/MisFinanzas.app
 
-          # Estampar LC_BUILD_VERSION SDK 26.0 en el binario Mach-O para activar
-          # el motor nativo real de Liquid Glass de iOS 26/27 en UIKit y SwiftUI
+          # Estampar LC_BUILD_VERSION SDK 26.0 en el binario Mach-O para mantener Liquid Glass en iOS 26/27
           xcrun vtool -set-build-version ios 16.0 26.0 -replace \
             -output Payload/MisFinanzas.app/MisFinanzas \
             Payload/MisFinanzas.app/MisFinanzas
-
-          chmod +x Payload/MisFinanzas.app/MisFinanzas
-          cp Sources/Resources/*.png Payload/MisFinanzas.app/
-          cp Sources/Info.plist Payload/MisFinanzas.app/Info.plist
-          plutil -convert binary1 Payload/MisFinanzas.app/Info.plist
-          echo -n "APPL????" > Payload/MisFinanzas.app/PkgInfo
 
           codesign --force --deep --identifier "MisFinanzas" --sign - Payload/MisFinanzas.app
           zip -r9 MisFinanzas.ipa Payload
@@ -106,5 +71,5 @@ jobs:
         with:
           tag_name: v1.0.${{ github.run_number }}
           name: "Mis Finanzas iOS v1.0.${{ github.run_number }} (SideStore IPA)"
-          body: "Descarga `MisFinanzas.ipa` directamente en tu iPhone y ábrelo en **SideStore** (pestaña My Apps -> botón `+`)."
+          body: "Descarga `MisFinanzas.ipa` directamente en tu iPhone y ábrelo en **SideStore** (pestaña My Apps -> botón `+`). Incluye soporte nativo de **AppIntents (Metadata.appintents)** para registrar pagos de Apple Watch y Apple Pay incluso con el iPhone bloqueado."
           files: MisFinanzasiOS/MisFinanzas.ipa

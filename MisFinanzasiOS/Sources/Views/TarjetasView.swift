@@ -504,7 +504,7 @@ struct TarjetasView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 105)
+                .padding(.bottom, 145)
             }
         }
         .onChange(of: vm.shouldOpenQuickScannerSheet) { abrir in

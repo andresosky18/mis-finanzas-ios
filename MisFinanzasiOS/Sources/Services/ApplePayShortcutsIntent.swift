@@ -69,7 +69,6 @@ enum RegistroPagosWalletEngine {
                 let monto = limpiarNumeroCOP(String(linea[rMonto]))
                 guard monto >= 500 else { continue }
 
-                // Buscar hacia arriba el comercio y el banco (ignorando horas o encabezados del sistema)
                 var comercioCandidato: String? = nil
                 var bancoCandidato: String = "Débito Nu"
 
@@ -104,7 +103,6 @@ enum RegistroPagosWalletEngine {
         }
 
         // 2. Buscar notificaciones Push de Nubank / Bancolombia / Nequi (incluso truncadas como "Compra aprobada por $3.9...")
-        // Unimos las líneas que no fueron consumidas exclusivamente por Wallet o analizamos por bloques de "Compra aprobada" / "Compra en" / "Pagaste"
         let bloquesNotificacion = dividirEnBloquesDeNotificacion(lineas: lineas)
         for bloque in bloquesNotificacion {
             if let det = extraerPagoIndividualDeBloque(bloque) {
@@ -114,7 +112,7 @@ enum RegistroPagosWalletEngine {
             }
         }
 
-        // 3. Si aún no se encontró con las reglas de múltiples bloques, intentar sobre el texto completo limpio
+        // 3. Fallback sobre el texto completo
         if resultados.isEmpty, let unico = extraerPagoIndividualDeBloque(normalizado) {
             resultados.append(unico)
         }
@@ -122,7 +120,6 @@ enum RegistroPagosWalletEngine {
         return resultados
     }
 
-    // Compatibilidad con llamadas que esperan el primer pago detectado
     static func extraerDatosDeTextoBancario(_ texto: String) -> (comercio: String, monto: Double, tarjeta: String, metodo: String)? {
         guard let primero = extraerTodosLosPagosDeTexto(texto).first else { return nil }
         return (comercio: primero.comercio, monto: primero.monto, tarjeta: primero.tarjeta, metodo: primero.metodo)
@@ -165,20 +162,18 @@ enum RegistroPagosWalletEngine {
         guard !limpio.isEmpty else { return nil }
 
         let lowerCheck = limpio.lowercased()
-        // Ignorar únicamente este bloque si es una transferencia recibida ("Recibiste 40.000,00" / "Te llegó dinero")
         if (lowerCheck.contains("recibiste ") || lowerCheck.contains("te llegó dinero") || lowerCheck.contains("te llego dinero")) &&
            !lowerCheck.contains("compra aprobada") && !lowerCheck.contains("compra en ") {
             return nil
         }
 
-        // Eliminar "terminada en 3712" o "finalizada en 1234" para que los 4 dígitos de la tarjeta nunca se confundan con el monto
         if let regexTerm = try? NSRegularExpression(pattern: #"(?:terminad[ao]|finalizad[ao])\s+en\s+\*?[0-9]{3,4}"#, options: [.caseInsensitive]) {
             limpio = regexTerm.stringByReplacingMatches(in: limpio, options: [], range: NSRange(limpio.startIndex..., in: limpio), withTemplate: "")
         }
 
         var montoDetectado: Double = 0
 
-        // Caso especial iOS Notification Center truncado de Nubank: "Compra aprobada por $3.9..." -> $3,900 o "$5.0..." -> $5,000
+        // Caso especial iOS Notification Center truncado de Nubank: "Compra aprobada por $3.9..." -> $3,900
         let patronTruncadoNu = #"(?:compra\s+aprobada\s+por|compra\s+por|pagaste|valor\s+de)\s*\$\s*([0-9]{1,3})\.([0-9]{1,2})\s*(?:\.{2,3}|…)"#
         if let regexTrunc = try? NSRegularExpression(pattern: patronTruncadoNu, options: [.caseInsensitive]),
            let matchT = regexTrunc.firstMatch(in: limpio, range: NSRange(limpio.startIndex..., in: limpio)),
@@ -194,7 +189,6 @@ enum RegistroPagosWalletEngine {
             }
         }
 
-        // Patrones normales de monto ($20,465 | COP 20,465 | $3.900,00 | 17100)
         if montoDetectado <= 0 {
             let patronesMonto = [
                 #"(?:\$|COP|valor\s+de|compra\s+aprobada\s+por|compra\s+por|transferencia\s+por|pagaste|enviaste|pago\s+exitoso\s+por)\s*\$?\s*([0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|[0-9]{3,10})"#,
@@ -210,7 +204,6 @@ enum RegistroPagosWalletEngine {
                     for match in matches where match.numberOfRanges >= 2 {
                         if let r = Range(match.range(at: 1), in: limpio) {
                             let candidato = limpiarNumeroCOP(String(limpio[r]))
-                            // Evitar confundir el año 2025/2026/2027 con un monto si no tiene signo $
                             if candidato >= 500 && !(candidato >= 2024 && candidato <= 2030 && !limpio.contains("$") && !limpio.lowercased().contains("cop")) {
                                 montoDetectado = candidato
                                 break
@@ -224,7 +217,6 @@ enum RegistroPagosWalletEngine {
 
         guard montoDetectado > 0 else { return nil }
 
-        // Detectar método
         let lower = limpio.lowercased()
         var metodoDetectado = "Apple Watch / Pay"
         if lower.contains("qr") || lower.contains("código qr") || lower.contains("codigo qr") || lower.contains("bre-b") {
@@ -235,7 +227,6 @@ enum RegistroPagosWalletEngine {
             metodoDetectado = "Transferencia / QR"
         }
 
-        // Detectar Banco / Tarjeta
         var tarjetaDetectada = "Débito Nu"
         let esCreditoTexto = lower.contains("crédito") || lower.contains("credito") || lower.contains("t.cred") || lower.contains("tc ")
 
@@ -257,7 +248,6 @@ enum RegistroPagosWalletEngine {
             tarjetaDetectada = "Tarjeta Crédito"
         }
 
-        // Extraer el nombre del Comercio
         var comercioDetectado = ""
         let patronesComercio = [
             #"(?:compra\s+en|pagaste\s+en|en\s+el\s+comercio|establecimiento|comercio:?|a\s+nombre\s+de|transferencia\s+a|enviaste\s+a|pago\s+a)\s+([A-Za-z0-9ÁÉÍÓÚáéíóúÑñ\s\.\-\*\/&]{2,42}?)(?:\s+con\s+tu|\s+con\s+su|\s+por\s+|\s+el\s+\d|\s+exitos|\s+desde|\s+\$|\.|,|$)"#,
@@ -276,7 +266,6 @@ enum RegistroPagosWalletEngine {
             }
         }
 
-        // Si viene directo de Transacción de Wallet (ej: "Oxxo Elemento COP 17,100" sin decir "Compra en")
         if comercioDetectado.isEmpty {
             var sinMonto = limpio
             if let regexQuitarMonto = try? NSRegularExpression(pattern: #"(?:COP|\$)?\s*[0-9]{1,3}(?:[.,][0-9]{3})+(?:[.,][0-9]{1,2})?|\b[0-9]{4,10}\b"#, options: [.caseInsensitive]) {
@@ -306,7 +295,6 @@ enum RegistroPagosWalletEngine {
             "claro", "movistar", "tigo", "5g", "lte", "x"
         ]
         if ignorarExactos.contains(low) { return true }
-        // Horas tipo "1:16", "ayer, 11:42 pm", "vie 7:52 am", "jue 1:41 pm"
         if let regexHora = try? NSRegularExpression(pattern: #"^(?:ayer|hoy|lun|mar|mié|mie|jue|vie|sáb|sab|dom)?[,\s]*\d{1,2}:\d{2}\s*(?:am|pm|a\.\s*m\.|p\.\s*m\.)?$"#, options: [.caseInsensitive]),
            regexHora.firstMatch(in: low, range: NSRange(low.startIndex..., in: low)) != nil {
             return true
@@ -341,7 +329,6 @@ enum RegistroPagosWalletEngine {
             .replacingOccurrences(of: "con tu tarjeta", with: "", options: .caseInsensitive)
             .trimmingCharacters(in: CharacterSet(charactersIn: " .,-•:\n\t"))
 
-        // Quitar timestamp al inicio o final si quedó pegado (ej: "vie 7:52 am ")
         if let regexTS = try? NSRegularExpression(pattern: #"\b(?:ayer|hoy|lun|mar|mié|mie|jue|vie|sáb|sab|dom)[,\s]+\d{1,2}:\d{2}\s*(?:am|pm)?\b"#, options: [.caseInsensitive]) {
             s = regexTS.stringByReplacingMatches(in: s, options: [], range: NSRange(s.startIndex..., in: s), withTemplate: "")
         }
@@ -353,14 +340,29 @@ enum RegistroPagosWalletEngine {
         return low == "tu" || low == "su" || low == "nu" || low == "wallet" || low == "compra" || low.hasPrefix("tu c")
     }
 
+    // Limpia cualquier formato de moneda COP o de Wallet ("COP 20,465", "$3.900,00", "20465.0", "17,100.00")
     static func limpiarNumeroCOP(_ raw: String) -> Double {
         var s = raw
             .replacingOccurrences(of: "COP", with: "", options: .caseInsensitive)
+            .replacingOccurrences(of: "USD", with: "", options: .caseInsensitive)
             .replacingOccurrences(of: "$", with: "")
+            .replacingOccurrences(of: "\u{00A0}", with: "")
+            .replacingOccurrences(of: " ", with: "")
             .trimmingCharacters(in: .whitespacesAndNewlines)
-        if s.hasSuffix(",00") || s.hasSuffix(".00") {
-            s = String(s.dropLast(3))
+
+        // Extraer el primer número válido si venía mezclado con texto
+        if let regexNum = try? NSRegularExpression(pattern: #"([0-9]+(?:[.,][0-9]+)*)"#),
+           let m = regexNum.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)),
+           m.numberOfRanges >= 2,
+           let r = Range(m.range(at: 1), in: s) {
+            s = String(s[r])
         }
+
+        // Quitar decimales finales (.0, .00, ,0, ,00, .50) sin tocar separadores de miles (.000 / ,000)
+        if let regexDec = try? NSRegularExpression(pattern: #"[.,][0-9]{1,2}$"#) {
+            s = regexDec.stringByReplacingMatches(in: s, options: [], range: NSRange(s.startIndex..., in: s), withTemplate: "")
+        }
+
         let soloDigitos = s
             .replacingOccurrences(of: ".", with: "")
             .replacingOccurrences(of: ",", with: "")
@@ -383,7 +385,7 @@ enum RegistroPagosWalletEngine {
 
         let comercioLimpio = comercio.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "Compra Automática"
-            : comercio.trimmingCharacters(in: .whitespacesAndNewlines)
+            : limpiarNombreComercio(comercio)
 
         let tarjetaLimpia = tarjeta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? "Débito Nu"
@@ -399,7 +401,7 @@ enum RegistroPagosWalletEngine {
         let nuevoMovimiento = GastoTarjetaItem(
             id: UUID().uuidString,
             fecha: fechaActual,
-            comercio: comercioLimpio,
+            comercio: comercioLimpio.isEmpty ? "Compra Automática" : comercioLimpio,
             monto: monto,
             categoria: cat.rawValue,
             tarjeta: tarjetaLimpia,
@@ -420,7 +422,7 @@ enum RegistroPagosWalletEngine {
         finanzas.historial.insert(
             HistorialItem(
                 fecha: fechaActual,
-                concepto: "[\(cat.rawValue)] \(comercioLimpio) • \(tarjetaLimpia)",
+                concepto: "[\(cat.rawValue)] \(nuevoMovimiento.comercio) • \(tarjetaLimpia)",
                 monto: monto,
                 tipo: "tarjeta",
                 deudaKey: nil,
@@ -435,17 +437,13 @@ enum RegistroPagosWalletEngine {
 
         if let encoded = try? JSONEncoder().encode(finanzas) {
             UserDefaults.standard.set(encoded, forKey: storageKey)
+            UserDefaults.standard.synchronize()
         }
 
         // 2. Disparar notificación local en el iPhone (funciona con pantalla bloqueada) y Apple Watch
         dispararNotificacionCategoria(nuevoMovimiento)
 
-        // 3. Sincronizar directamente en segundo plano con pagos.xo.je/api_finanzas.php
-        Task {
-            await subirPagoAServidorRemoto(nuevoMovimiento)
-        }
-
-        // 4. Notificar a la UI si está abierta
+        // 3. Notificar a la UI si está abierta
         DispatchQueue.main.async {
             NotificationCenter.default.post(name: notificationName, object: nuevoMovimiento)
         }
@@ -454,14 +452,20 @@ enum RegistroPagosWalletEngine {
     }
 
     static func subirPagoAServidorRemoto(_ mov: GastoTarjetaItem) async {
-        guard let url = URL(string: liveWebhookURL) else { return }
         let savedPin = UserDefaults.standard.string(forKey: "finanzas_user_pin") ?? "1234"
+        guard let url = URL(string: "\(liveWebhookURL)?pin=\(savedPin)") else { return }
         var cachedCookie = UserDefaults.standard.string(forKey: "pagos_xoje_test_cookie") ?? "df86a58167736717237940b9bc671454"
+
+        let config = URLSessionConfiguration.ephemeral
+        config.timeoutIntervalForRequest = 14
+        config.httpCookieAcceptPolicy = .always
+        config.httpShouldSetCookies = true
+        let session = URLSession(configuration: config)
 
         func sendPost(cookie: String) async throws -> String {
             var req = URLRequest(url: url)
             req.httpMethod = "POST"
-            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)", forHTTPHeaderField: "User-Agent")
+            req.setValue("Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Mobile/15E148 Safari/604.1", forHTTPHeaderField: "User-Agent")
             req.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             req.setValue(savedPin, forHTTPHeaderField: "X-Auth-Pin")
             if !cookie.isEmpty {
@@ -483,7 +487,7 @@ enum RegistroPagosWalletEngine {
             }.joined(separator: "&")
             req.httpBody = body.data(using: .utf8)
 
-            let (data, _) = try await URLSession.shared.data(for: req)
+            let (data, _) = try await session.data(for: req)
             return String(data: data, encoding: .utf8) ?? ""
         }
 
@@ -496,46 +500,65 @@ enum RegistroPagosWalletEngine {
                 _ = try await sendPost(cookie: newCookie)
             }
         } catch {
-            // Queda en caché local y se sube al abrir la app
+            // Queda en caché local y se sube automáticamente al abrir la app
         }
     }
 }
 
-// MARK: - 1. AppIntent para Transacciones de Apple Watch / Apple Pay (Funciona con el iPhone Bloqueado)
+// MARK: - 1. AppIntent Oficial para Apple Watch / Apple Pay (Funciona 100% con el iPhone Bloqueado)
 @available(iOS 16.0, *)
 struct RegistrarPagoWalletIntent: AppIntent {
     static var title: LocalizedStringResource = "Registrar Pago con Tarjeta o Apple Watch"
     static var description = IntentDescription(
-        "Se ejecuta en segundo plano (incluso con el iPhone bloqueado) cuando pagas con Apple Watch, Apple Pay, Tarjeta Física, QR o Notificación y guarda el movimiento con su categoría."
+        "Guarda automáticamente tus pagos de Apple Watch, Apple Pay, Tarjeta Física o QR en segundo plano incluso con el iPhone bloqueado."
     )
     static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Comercio o Texto Completo (Push / Wallet / SMS / QR)", default: "Compra Apple Pay")
+    @Parameter(title: "Monto", default: "")
+    var monto: String
+
+    @Parameter(title: "Comercio", default: "Compra Apple Pay")
     var comercio: String
 
-    @Parameter(title: "Monto Pagado (Dejar en 0 si pasas texto completo)", default: 0)
-    var monto: Double
-
-    @Parameter(title: "Nombre de la Tarjeta o Banco", default: "Débito Nu")
+    @Parameter(title: "Tarjeta", default: "Débito Nu")
     var tarjeta: String
 
-    @Parameter(title: "Método (Apple Watch, Celular, Tarjeta Física, QR)", default: "Apple Watch / Pay")
+    @Parameter(title: "Método", default: "Apple Watch / Pay")
     var dispositivo: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Anotar pago de \(\.$monto) en \(\.$comercio) con \(\.$tarjeta) (\(\.$dispositivo))")
+        Summary("Guardar pago de \(\.$monto) en \(\.$comercio) con \(\.$tarjeta)") {
+            \.$dispositivo
+        }
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
-        let detectados = RegistroPagosWalletEngine.extraerTodosLosPagosDeTexto(comercio)
+        let montoDirecto = RegistroPagosWalletEngine.limpiarNumeroCOP(monto)
 
-        if monto <= 0 && !detectados.isEmpty {
+        // Si viene monto directo desde la Automatización de Wallet ('Transacción' -> Monto + Comercio + Tarjeta)
+        if montoDirecto > 0 {
+            let tarjetaFinal = tarjeta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Débito Nu" : tarjeta
+            let item = RegistroPagosWalletEngine.guardarPagoReal(
+                comercio: comercio,
+                monto: montoDirecto,
+                tarjeta: tarjetaFinal,
+                dispositivo: dispositivo
+            )
+            await RegistroPagosWalletEngine.subirPagoAServidorRemoto(item)
+            return .result(
+                dialog: "✅ Guardado en \(item.categoria): \(item.comercio) por \(item.monto.copFormatted) con \(item.tarjeta)."
+            )
+        }
+
+        // Si el monto vino vacío pero el usuario pasó el texto completo de una notificación en Comercio
+        let detectados = RegistroPagosWalletEngine.extraerTodosLosPagosDeTexto(comercio)
+        if !detectados.isEmpty {
             var guardados: [GastoTarjetaItem] = []
             for det in detectados {
                 let item = RegistroPagosWalletEngine.guardarPagoReal(
                     comercio: det.comercio,
                     monto: det.monto,
-                    tarjeta: (tarjeta == "Débito Nu" || tarjeta == "Tarjeta Wallet" || tarjeta.isEmpty) ? det.tarjeta : tarjeta,
+                    tarjeta: (tarjeta == "Débito Nu" || tarjeta.isEmpty) ? det.tarjeta : tarjeta,
                     dispositivo: det.metodo
                 )
                 await RegistroPagosWalletEngine.subirPagoAServidorRemoto(item)
@@ -543,45 +566,29 @@ struct RegistrarPagoWalletIntent: AppIntent {
             }
             if let primero = guardados.first {
                 return .result(
-                    dialog: "✅ Se guardaron \(guardados.count) pago(s). Último: \(primero.comercio) por \(primero.monto.copFormatted) en \(primero.categoria)."
+                    dialog: "✅ Guardados \(guardados.count) pago(s). Último: \(primero.comercio) (\(primero.monto.copFormatted) → \(primero.categoria))."
                 )
             }
         }
 
-        let montoFinal = monto > 0 ? monto : (detectados.first?.monto ?? 0)
-        let comercioFinal = detectados.first?.comercio ?? comercio
-        guard montoFinal > 0 else {
-            return .result(dialog: "No se detectó un monto válido mayor a $0.")
-        }
-
-        let item = RegistroPagosWalletEngine.guardarPagoReal(
-            comercio: comercioFinal,
-            monto: montoFinal,
-            tarjeta: tarjeta,
-            dispositivo: dispositivo
-        )
-        await RegistroPagosWalletEngine.subirPagoAServidorRemoto(item)
-
-        return .result(
-            dialog: "✅ Guardado en \(item.categoria): \(item.comercio) por \(item.monto.copFormatted) con \(item.tarjeta)."
-        )
+        return .result(dialog: "No se detectó un monto válido en la transacción.")
     }
 }
 
-// MARK: - 2. AppIntent Especial para Capturas, Notificaciones Push, QR y SMS (Funciona con el iPhone Bloqueado)
+// MARK: - 2. AppIntent para Leer Notificaciones Push, Capturas de Pantalla, QR y SMS (Con iPhone Bloqueado)
 @available(iOS 16.0, *)
 struct RegistrarPagoTextoBancarioIntent: AppIntent {
-    static var title: LocalizedStringResource = "Auto-Detectar Pago de Correo, Push, SMS o QR"
+    static var title: LocalizedStringResource = "Auto-Detectar Pago de Push, Captura o QR"
     static var description = IntentDescription(
-        "Pasa el texto de una captura de pantalla, notificación de Wallet o Nu, SMS o comprobante QR. Funciona con el iPhone bloqueado sin abrir la app."
+        "Extrae y guarda compras desde una captura de notificaciones de Wallet/Nu, SMS o comprobante QR sin abrir la app."
     )
     static var openAppWhenRun: Bool = false
 
-    @Parameter(title: "Texto de la Notificación Push, Captura, SMS o Pantalla")
+    @Parameter(title: "Texto de la Notificación o Captura")
     var textoNotificacion: String
 
     static var parameterSummary: some ParameterSummary {
-        Summary("Auto-detectar compra y categoría desde \(\.$textoNotificacion)")
+        Summary("Auto-detectar compra desde \(\.$textoNotificacion)")
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
@@ -629,7 +636,7 @@ struct MisFinanzasShortcutsProvider: AppShortcutsProvider {
                 "Detectar pago bancario en \(.applicationName)",
                 "Leer comprobante QR en \(.applicationName)"
             ],
-            shortTitle: "Auto-Detectar Push / QR / Correo",
+            shortTitle: "Auto-Detectar Push / Captura / QR",
             systemImageName: "qrcode.viewfinder"
         )
     }
