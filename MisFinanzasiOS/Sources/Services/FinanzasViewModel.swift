@@ -266,6 +266,7 @@ final class FinanzasViewModel: ObservableObject {
     @AppStorage("pagos_xoje_test_cookie") private var cachedTestCookie: String = "df86a58167736717237940b9bc671454"
 
     @Published var finanzas: FinanzasData
+    @Published var misTarjetas: [MiTarjetaWallet] = MiTarjetaWallet.defaults
     @Published var isLoading: Bool = false
     @Published var errorMessage: String?
     @Published var syncStatusText: String = "En vivo • pagos.xo.je"
@@ -274,6 +275,7 @@ final class FinanzasViewModel: ObservableObject {
     @Published var shouldOpenQuickScannerSheet: Bool = false
 
     private let cacheKey = "finanzas_personal_cache_v5_xoje"
+    private let cardsStoreKey = "mis_tarjetas_wallet_v1"
     private var lastLocalMutationDate: Date = .distantPast
 
     private lazy var urlSession: URLSession = {
@@ -301,6 +303,17 @@ final class FinanzasViewModel: ObservableObject {
             apiURL = Self.defaultLiveURL
         }
 
+        if let cData = UserDefaults.standard.data(forKey: "mis_tarjetas_wallet_v1"),
+           let decodedCards = try? JSONDecoder().decode([MiTarjetaWallet].self, from: cData),
+           !decodedCards.isEmpty {
+            self.misTarjetas = decodedCards
+        } else {
+            self.misTarjetas = MiTarjetaWallet.defaults
+            if let encodedCards = try? JSONEncoder().encode(MiTarjetaWallet.defaults) {
+                UserDefaults.standard.set(encodedCards, forKey: "mis_tarjetas_wallet_v1")
+            }
+        }
+
         RegistroPagosWalletEngine.requestNotificationPermissionIfNeeded()
         if #available(iOS 16.0, *) {
             MisFinanzasShortcutsProvider.updateAppShortcutParameters()
@@ -317,7 +330,7 @@ final class FinanzasViewModel: ObservableObject {
                 self.lastLocalMutationDate = Date()
                 self.reloadFromLocalCache()
                 if let mov = note.object as? GastoTarjetaItem {
-                    self.lastApplePayToast = "✅ \(mov.comercio): \(mov.monto.copFormatted) → \(mov.categoria) (\(mov.tarjeta))"
+                    self.lastApplePayToast = "💳 Pagaste con \(mov.tarjeta) · \(mov.comercio) (\(mov.monto.copFormatted) → \(mov.categoria))"
                     await self.syncCardExpenseToRemote(mov)
                 }
             }
@@ -997,6 +1010,28 @@ final class FinanzasViewModel: ObservableObject {
             } catch {
                 continuation.resume(returning: "")
             }
+        }
+    }
+
+    func addTarjetaWallet(_ card: MiTarjetaWallet) {
+        triggerHaptic(.success)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            misTarjetas.append(card)
+        }
+        saveTarjetasWallet()
+    }
+
+    func removeTarjetaWallet(id: String) {
+        triggerHaptic(.medium)
+        withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
+            misTarjetas.removeAll { $0.id == id }
+        }
+        saveTarjetasWallet()
+    }
+
+    private func saveTarjetasWallet() {
+        if let encoded = try? JSONEncoder().encode(misTarjetas) {
+            UserDefaults.standard.set(encoded, forKey: cardsStoreKey)
         }
     }
 

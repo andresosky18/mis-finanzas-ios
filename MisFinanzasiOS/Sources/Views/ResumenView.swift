@@ -26,6 +26,7 @@ struct ResumenView: View {
         let netoActual = selectedQuincena == 0 ? f.netoQ1 : f.netoQ2
         let libreActual = selectedQuincena == 0 ? f.flujoQ1 : f.flujoQ2
         let ratioGastoNeto = netoActual > 0 ? min(1.0, f.totalGastosQuincena / netoActual) : 0
+        let ultimoPagoTarjeta = f.gastosTarjeta.first
 
         ZStack {
             LiquidGlassBackground()
@@ -33,7 +34,7 @@ struct ResumenView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 18) {
 
-                    // 1. HERO BALANCE CENTRAL (Inspirado en Referencia #6 Bharry + #7 Earn)
+                    // 1. HERO BALANCE CENTRAL (Inspirado en tu referencia favorita con fondo blanco limpio + ojo + 3 tiles)
                     VStack(spacing: 14) {
                         HStack {
                             HStack(spacing: 6) {
@@ -58,7 +59,7 @@ struct ResumenView: View {
                                 showEditNomina = true
                             } label: {
                                 HStack(spacing: 5) {
-                                    Text("Editar nómina")
+                                    Text("Nómina")
                                     Image(systemName: "slider.horizontal.3")
                                 }
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
@@ -89,14 +90,15 @@ struct ResumenView: View {
                                     }
                                 } label: {
                                     Image(systemName: privacyHidden ? "eye.slash" : "eye")
+                                        .symbolRenderingMode(.hierarchical)
                                         .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.secondary)
                                 }
                             }
 
-                            // Pill estilo "4.98% APY" (Referencia #7)
                             HStack(spacing: 6) {
-                                Image(systemName: "chart.bar.fill")
+                                Image(systemName: "chart.bar.xaxis.ascending")
+                                    .symbolRenderingMode(.hierarchical)
                                     .font(.system(size: 11, weight: .bold))
                                     .foregroundColor(FintechPalette.emeraldBright)
                                 Text("\(String(format: "%.1f%%", pctDeudaPagada)) deudas pagadas")
@@ -110,12 +112,12 @@ struct ResumenView: View {
                         }
                         .padding(.vertical, 4)
 
-                        // 3 Quick Actions Minimalistas (Idénticas a Send / QR / Receive en Referencia #6)
+                        // 3 Quick Actions Minimalistas (Tarjetas / Leer QR / Ahorrar)
                         HStack(spacing: 10) {
                             QuickActionTile(
                                 title: "Tarjetas",
-                                icon: "creditcard",
-                                tint: FintechPalette.lavenderAccent
+                                icon: "creditcard.and.123",
+                                tint: FintechPalette.jetBlack
                             ) {
                                 selectedTab = 2
                             }
@@ -123,7 +125,7 @@ struct ResumenView: View {
                             QuickActionTile(
                                 title: "Leer QR",
                                 icon: "qrcode.viewfinder",
-                                tint: FintechPalette.jetBlack
+                                tint: FintechPalette.crimsonBrand
                             ) {
                                 selectedTab = 2
                                 vm.shouldOpenQuickScannerSheet = true
@@ -131,7 +133,7 @@ struct ResumenView: View {
 
                             QuickActionTile(
                                 title: "Ahorrar",
-                                icon: "arrow.down.circle",
+                                icon: "arrow.down.circle.fill",
                                 tint: FintechPalette.emeraldDeep
                             ) {
                                 selectedTab = 4
@@ -141,7 +143,70 @@ struct ResumenView: View {
                     .padding(20)
                     .liquidGlass(cornerRadius: 28)
 
-                    // 2. FLUJO QUINCENAL CON TOGGLE MODERNO (Estilo Referencia #2 "Women / Men" + Luma Progress)
+                    // 2. TARJETA DESTACADA OSCURA TITANIO (Inspirada en el banner de tu referencia: último pago + qué tarjeta usaste)
+                    Button {
+                        selectedTab = 2
+                    } label: {
+                        HStack(spacing: 14) {
+                            VStack(alignment: .leading, spacing: 5) {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "applewatch.side.right")
+                                        .symbolRenderingMode(.hierarchical)
+                                        .font(.system(size: 12, weight: .bold))
+                                        .foregroundColor(FintechPalette.emeraldBright)
+                                    Text("MIS TARJETAS · \(vm.misTarjetas.count) ACTIVAS")
+                                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                                        .tracking(1.0)
+                                        .foregroundColor(.white.opacity(0.72))
+                                }
+
+                                if let ultimo = ultimoPagoTarjeta {
+                                    Text("Último: \(ultimo.tarjeta)")
+                                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                                        .foregroundColor(.white)
+                                        .lineLimit(1)
+                                    Text("\(ultimo.comercio) · \(formatAmount(ultimo.monto))")
+                                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        .foregroundColor(.white.opacity(0.75))
+                                } else {
+                                    Text("Gasto con tarjetas: \(formatAmount(f.totalGastadoTarjetas))")
+                                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                                        .foregroundColor(.white)
+                                    Text("Toca para ver tus tarjetas y escanear pagos")
+                                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                                        .foregroundColor(.white.opacity(0.72))
+                                }
+                            }
+
+                            Spacer()
+
+                            ZStack {
+                                Circle()
+                                    .fill(Color.white.opacity(0.12))
+                                    .frame(width: 40, height: 40)
+                                Image(systemName: "arrow.up.right")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundColor(.white)
+                            }
+                        }
+                        .padding(18)
+                        .background(
+                            LinearGradient(
+                                colors: [Color(hex: "#1B1E27"), Color(hex: "#0D0F14")],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 24, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.14), lineWidth: 1)
+                        )
+                        .clipShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+                        .shadow(color: Color.black.opacity(0.18), radius: 14, y: 7)
+                    }
+                    .buttonStyle(LiquidScaleButtonStyle())
+
+                    // 3. FLUJO QUINCENAL CON TOGGLE NEGRO MODERNO (Sin morado)
                     VStack(alignment: .leading, spacing: 14) {
                         ModernSegmentedToggle(
                             options: ["Quincena 1 (Día 10)", "Quincena 2 (Día 30)"],
@@ -167,7 +232,7 @@ struct ResumenView: View {
                                     .padding(.vertical, 6)
                                     .background(
                                         (libreActual >= 0 ? FintechPalette.emeraldDeep : FintechPalette.coralDanger)
-                                            .opacity(0.14)
+                                            .opacity(0.13)
                                     )
                                     .foregroundColor(libreActual >= 0 ? FintechPalette.emeraldDeep : FintechPalette.coralDanger)
                                     .clipShape(Capsule())
@@ -176,7 +241,7 @@ struct ResumenView: View {
                             LiquidProgressBar(
                                 progress: ratioGastoNeto,
                                 colors: libreActual >= 0
-                                    ? [Color(hex: "#8B6FD1"), Color(hex: "#5B4AE6")]
+                                    ? [FintechPalette.jetBlack, FintechPalette.emeraldDeep]
                                     : [Color(hex: "#F97316"), Color(hex: "#EF4444")],
                                 height: 7
                             )
@@ -196,10 +261,10 @@ struct ResumenView: View {
                     .padding(18)
                     .liquidGlass(cornerRadius: 28)
 
-                    // 3. INSIGHT BANNER SUAVE DE CORVANCA Y DEUDAS (Estilo "Your credit is looking good" en Luma)
+                    // 4. BANNERS DE CORVANCA Y DEUDAS (Esmeralda y Cobalto · Cero morado)
                     VStack(spacing: 10) {
                         SoftInsightBanner(
-                            icon: "building.columns.fill",
+                            icon: "building.columns.circle.fill",
                             title: "Ahorro Corvanca · \(formatAmount(f.ahorroCorvanca))",
                             subtitle: "+$150.000 mensuales · Ver proyección de crecimiento",
                             accent: FintechPalette.emeraldDeep
@@ -208,16 +273,16 @@ struct ResumenView: View {
                         }
 
                         SoftInsightBanner(
-                            icon: "shield.lefthalf.filled",
+                            icon: "checkmark.shield.fill",
                             title: "Deuda pendiente · \(formatAmount(f.totalDeudaPendiente))",
                             subtitle: "\(f.deudasLista.count) créditos activos · \(String(format: "%.1f%%", pctDeudaPagada)) pagado",
-                            accent: FintechPalette.lavenderAccent
+                            accent: FintechPalette.cobaltAccent
                         ) {
                             selectedTab = 3
                         }
                     }
 
-                    // 4. ACTIVIDAD RECIENTE ESTILO LUMA (Lista unificada con separadores finos)
+                    // 5. ACTIVIDAD RECIENTE UNIFICADA
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
                             Text("Actividad reciente")
@@ -229,7 +294,7 @@ struct ResumenView: View {
                             } label: {
                                 Text("Ver todo")
                                     .font(.system(size: 13, weight: .semibold, design: .rounded))
-                                    .foregroundColor(FintechPalette.lavenderAccent)
+                                    .foregroundColor(FintechPalette.emeraldDeep)
                             }
                         }
                         .padding(.horizontal, 4)
@@ -237,18 +302,13 @@ struct ResumenView: View {
                         VStack(spacing: 0) {
                             ForEach(Array(f.historial.prefix(4).enumerated()), id: \.offset) { idx, item in
                                 HStack(spacing: 14) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(
-                                                item.tipo == "ahorro"
-                                                    ? FintechPalette.emeraldDeep.opacity(0.12)
-                                                    : FintechPalette.lavenderAccent.opacity(0.12)
-                                            )
-                                            .frame(width: 42, height: 42)
-                                        Image(systemName: item.tipo == "ahorro" ? "arrow.down.left" : (item.tipo == "tarjeta" ? "creditcard" : "checkmark"))
-                                            .font(.system(size: 15, weight: .semibold))
-                                            .foregroundColor(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : FintechPalette.lavenderAccent)
-                                    }
+                                    AppleIconBadge(
+                                        symbol: item.tipo == "ahorro" ? "arrow.down.left.circle.fill" : (item.tipo == "tarjeta" ? "creditcard.fill" : "checkmark.circle.fill"),
+                                        color: item.tipo == "ahorro" ? FintechPalette.emeraldDeep : (item.tipo == "tarjeta" ? FintechPalette.cobaltAccent : FintechPalette.jetBlack),
+                                        size: 42,
+                                        iconSize: 17,
+                                        shapeCorner: 14
+                                    )
 
                                     VStack(alignment: .leading, spacing: 3) {
                                         Text(item.concepto)
@@ -336,8 +396,9 @@ struct ResumenView: View {
                     ForEach(Array(f.historial.enumerated()), id: \.offset) { idx, item in
                         HStack(spacing: 12) {
                             Image(systemName: item.tipo == "ahorro" ? "building.columns.circle.fill" : "checkmark.circle.fill")
+                                .symbolRenderingMode(.hierarchical)
                                 .font(.system(size: 22))
-                                .foregroundStyle(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : FintechPalette.lavenderAccent)
+                                .foregroundStyle(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : FintechPalette.cobaltAccent)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.concepto)
@@ -385,8 +446,9 @@ struct QuickActionTile: View {
         Button(action: action) {
             VStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundColor(colorScheme == .dark ? .white : tint)
+                    .symbolRenderingMode(.hierarchical)
+                    .font(.system(size: 19, weight: .semibold))
+                    .foregroundStyle(colorScheme == .dark && tint == FintechPalette.jetBlack ? Color.white : tint)
                 Text(title)
                     .font(.system(size: 12, weight: .semibold, design: .rounded))
                     .foregroundColor(.primary)

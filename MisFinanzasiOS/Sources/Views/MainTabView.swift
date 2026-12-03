@@ -5,6 +5,7 @@ struct MainTabView: View {
     @EnvironmentObject var vm: FinanzasViewModel
     @AppStorage("ios_dark_mode") private var isDarkMode: Bool = false
     @AppStorage("finanzas_privacy_mode") private var privacyHidden: Bool = false
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showServerSettings = false
     @State private var selectedTab: Int = 0
 
@@ -24,7 +25,7 @@ struct MainTabView: View {
                     .toolbar { toolbarButtons }
             }
             .tabItem {
-                Label("Pagos", systemImage: "checklist")
+                Label("Pagos", systemImage: "checklist.checked")
             }
             .tag(1)
 
@@ -33,7 +34,7 @@ struct MainTabView: View {
                     .toolbar { toolbarButtons }
             }
             .tabItem {
-                Label("Tarjetas", systemImage: "creditcard.fill")
+                Label("Tarjetas", systemImage: "creditcard.and.123")
             }
             .tag(2)
 
@@ -51,11 +52,12 @@ struct MainTabView: View {
                     .toolbar { toolbarButtons }
             }
             .tabItem {
-                Label("Ahorro", systemImage: "chart.bar.fill")
+                Label("Ahorro", systemImage: "chart.bar.xaxis.ascending")
             }
             .tag(4)
         }
-        .tint(FintechPalette.lavenderAccent)
+        // Acento limpio Obsidiana / Blanco (cero morado, estilo Apple Wallet / Cash / Earn)
+        .tint(colorScheme == .dark ? Color.white : FintechPalette.jetBlack)
         .onChange(of: selectedTab) { _ in
             vm.triggerHaptic(.light)
         }
@@ -75,17 +77,17 @@ struct MainTabView: View {
 
     @ToolbarContentBuilder
     private var toolbarButtons: some ToolbarContent {
-        // Header estilo Luma / Bharry: Avatar circular + Saludo dinámico
+        // Header estilo neo-bank top: Avatar AW HD + Saludo dinámico
         ToolbarItem(placement: .topBarLeading) {
             HStack(spacing: 10) {
-                AWLogoView(size: 34, cornerRadius: 17)
-                    .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
+                AWLogoView(size: 34, cornerRadius: 11)
+                    .shadow(color: Color.black.opacity(0.12), radius: 6, y: 2)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(DynamicGreeting.text)
                         .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundColor(.secondary)
-                    Text("Tu billetera en vivo.")
-                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    Text("Tu billetera en vivo")
+                        .font(.system(size: 14, weight: .bold, design: .rounded))
                         .foregroundColor(.primary)
                 }
             }
@@ -100,6 +102,7 @@ struct MainTabView: View {
                 }
             } label: {
                 Image(systemName: privacyHidden ? "eye.slash" : "eye")
+                    .symbolRenderingMode(.hierarchical)
             }
 
             Button {
@@ -109,7 +112,8 @@ struct MainTabView: View {
                 if vm.isLoading {
                     ProgressView()
                 } else {
-                    Image(systemName: "arrow.clockwise")
+                    Image(systemName: "arrow.triangle.2.circlepath")
+                        .symbolRenderingMode(.hierarchical)
                 }
             }
 

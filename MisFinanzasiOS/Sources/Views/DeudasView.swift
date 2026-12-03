@@ -60,7 +60,7 @@ struct DeudasView: View {
 
                         LiquidProgressBar(
                             progress: progresoGlobal,
-                            colors: [Color(hex: "#8B6FD1"), Color(hex: "#22C55E")],
+                            colors: [FintechPalette.jetBlack, FintechPalette.emeraldDeep],
                             height: 7
                         )
 
@@ -391,8 +391,8 @@ struct QuickAmountChip: View {
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(FintechPalette.lavenderAccent.opacity(0.14))
-                .foregroundColor(FintechPalette.lavenderAccent)
+                .background(FintechPalette.emeraldDeep.opacity(0.14))
+                .foregroundColor(FintechPalette.emeraldDeep)
                 .clipShape(Capsule())
         }
         .buttonStyle(LiquidScaleButtonStyle())

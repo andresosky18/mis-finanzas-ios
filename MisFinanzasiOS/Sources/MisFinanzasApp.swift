@@ -68,7 +68,7 @@ struct LockScreenView: View {
                     Circle()
                         .fill(
                             RadialGradient(
-                                colors: [Color(hex: "#7C5CE0").opacity(0.22), Color.clear],
+                                colors: [Color(hex: "#DC2626").opacity(0.16), Color.clear],
                                 center: .center,
                                 startRadius: 10,
                                 endRadius: 210

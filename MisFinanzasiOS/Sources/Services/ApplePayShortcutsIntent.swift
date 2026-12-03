@@ -20,12 +20,12 @@ enum RegistroPagosWalletEngine {
         UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) { _, _ in }
     }
 
-    // Enviar Notificación Push Local inmediata al iPhone (Pantalla Bloqueada) y Apple Watch con la Categoría detectada
+    // Enviar Notificación Push Local inmediata al iPhone (Pantalla Bloqueada) y Apple Watch diciendo EXACTAMENTE con qué tarjeta pagaste
     static func dispararNotificacionCategoria(_ item: GastoTarjetaItem) {
         let content = UNMutableNotificationContent()
-        content.title = "💳 Pago guardado en \(item.categoria)"
-        content.subtitle = "\(item.comercio) • \(item.monto.copFormatted)"
-        content.body = "Pagado con \(item.tarjeta) (\(item.metodo)). Sincronizado en Mis Finanzas."
+        content.title = "💳 Pagaste con \(item.tarjeta)"
+        content.subtitle = "\(item.comercio) • \(item.monto.copFormatted) · \(item.categoria)"
+        content.body = "Detectado vía \(item.metodo) y guardado en Mis Finanzas."
         content.sound = .default
 
         let req = UNNotificationRequest(
@@ -34,6 +34,28 @@ enum RegistroPagosWalletEngine {
             trigger: nil
         )
         UNUserNotificationCenter.current().add(req, withCompletionHandler: nil)
+    }
+
+    // Buscar tarjeta guardada por últimos 4 dígitos o nombre de banco para identificarla exactamente
+    static func resolverTarjetaConUsuario(bancoDetectado: String, ultimos4: String?) -> String {
+        let clean4 = (ultimos4 ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if let data = UserDefaults.standard.data(forKey: "mis_tarjetas_wallet_v1"),
+           let cards = try? JSONDecoder().decode([MiTarjetaWallet].self, from: data) {
+            if !clean4.isEmpty, let match4 = cards.first(where: { $0.ultimos4 == clean4 }) {
+                return match4.etiquetaCorta
+            }
+            if let matchName = cards.first(where: {
+                bancoDetectado.localizedCaseInsensitiveContains($0.nombre) ||
+                $0.nombre.localizedCaseInsensitiveContains(bancoDetectado) ||
+                (!($0.marca.isEmpty) && bancoDetectado.localizedCaseInsensitiveContains($0.marca))
+            }) {
+                return matchName.etiquetaCorta
+            }
+        }
+        if !clean4.isEmpty && !bancoDetectado.contains(clean4) {
+            return "\(bancoDetectado) ••\(clean4)"
+        }
+        return bancoDetectado
     }
 
     // MARK: - Extractor Multi-Pago (Soporta Capturas con Varias Notificaciones de Wallet / Nu / Bancolombia / Nequi / QR)
@@ -167,7 +189,13 @@ enum RegistroPagosWalletEngine {
             return nil
         }
 
-        if let regexTerm = try? NSRegularExpression(pattern: #"(?:terminad[ao]|finalizad[ao])\s+en\s+\*?[0-9]{3,4}"#, options: [.caseInsensitive]) {
+        var ultimos4Detectados: String? = nil
+        if let regexTerm = try? NSRegularExpression(pattern: #"(?:terminad[ao]|finalizad[ao])\s+en\s+\*?([0-9]{3,4})"#, options: [.caseInsensitive]) {
+            if let match4 = regexTerm.firstMatch(in: limpio, range: NSRange(limpio.startIndex..., in: limpio)),
+               match4.numberOfRanges >= 2,
+               let r4 = Range(match4.range(at: 1), in: limpio) {
+                ultimos4Detectados = String(limpio[r4])
+            }
             limpio = regexTerm.stringByReplacingMatches(in: limpio, options: [], range: NSRange(limpio.startIndex..., in: limpio), withTemplate: "")
         }
 
@@ -278,6 +306,8 @@ enum RegistroPagosWalletEngine {
                 comercioDetectado = "Compra \(tarjetaDetectada)"
             }
         }
+
+        tarjetaDetectada = resolverTarjetaConUsuario(bancoDetectado: tarjetaDetectada, ultimos4: ultimos4Detectados)
 
         return PagoDetectado(
             comercio: comercioDetectado,
@@ -537,7 +567,8 @@ struct RegistrarPagoWalletIntent: AppIntent {
 
         // Si viene monto directo desde la Automatización de Wallet ('Transacción' -> Monto + Comercio + Tarjeta)
         if montoDirecto > 0 {
-            let tarjetaFinal = tarjeta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Débito Nu" : tarjeta
+            let baseTarjeta = tarjeta.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "Nu Débito" : tarjeta
+            let tarjetaFinal = RegistroPagosWalletEngine.resolverTarjetaConUsuario(bancoDetectado: baseTarjeta, ultimos4: nil)
             let item = RegistroPagosWalletEngine.guardarPagoReal(
                 comercio: comercio,
                 monto: montoDirecto,
@@ -546,7 +577,7 @@ struct RegistrarPagoWalletIntent: AppIntent {
             )
             await RegistroPagosWalletEngine.subirPagoAServidorRemoto(item)
             return .result(
-                dialog: "✅ Guardado en \(item.categoria): \(item.comercio) por \(item.monto.copFormatted) con \(item.tarjeta)."
+                dialog: "💳 Pagaste con \(item.tarjeta): \(item.comercio) por \(item.monto.copFormatted) (\(item.categoria))."
             )
         }
 

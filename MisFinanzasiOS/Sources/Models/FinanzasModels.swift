@@ -33,25 +33,25 @@ enum CategoriaTarjeta: String, Codable, CaseIterable, Identifiable {
         switch self {
         case .comida: return "fork.knife"
         case .transporte: return "fuelpump.fill"
-        case .mercado: return "cart.fill"
+        case .mercado: return "basket.fill"
         case .compras: return "bag.fill"
-        case .suscripciones: return "play.tv.fill"
+        case .suscripciones: return "sparkles.tv.fill"
         case .ocio: return "gamecontroller.fill"
         case .salud: return "cross.case.fill"
-        case .otros: return "sparkles"
+        case .otros: return "square.grid.2x2.fill"
         }
     }
 
     var colorHex: String {
         switch self {
-        case .comida: return "#F97316"       // Naranja vibrante
-        case .transporte: return "#06B6D4"   // Cyan
-        case .mercado: return "#10B981"      // Esmeralda
-        case .compras: return "#6366F1"      // Índigo
-        case .suscripciones: return "#8B5CF6" // Violeta
-        case .ocio: return "#EC4899"         // Rosa
-        case .salud: return "#EF4444"        // Rojo
-        case .otros: return "#64748B"        // Gris pizarra
+        case .comida: return "#F97316"       // Naranja cálido
+        case .transporte: return "#0EA5E9"   // Azul cobalto
+        case .mercado: return "#10B981"      // Esmeralda Apple
+        case .compras: return "#14B8A6"      // Turquesa titanio
+        case .suscripciones: return "#E11D48" // Carmesí AW
+        case .ocio: return "#F59E0B"         // Ámbar dorado
+        case .salud: return "#EF4444"        // Rojo salud
+        case .otros: return "#64748B"        // Grafito titanio
         }
     }
 
@@ -124,6 +124,27 @@ enum CategoriaTarjeta: String, Codable, CaseIterable, Identifiable {
         }
         return .otros
     }
+}
+
+// MARK: - Tarjeta Personal del Usuario en Wallet (Soporte Multi-Tarjeta con Identificación)
+struct MiTarjetaWallet: Codable, Identifiable, Equatable {
+    var id: String = UUID().uuidString
+    var nombre: String       // Ej: "Nu Débito", "Bancolombia", "Nequi"
+    var marca: String        // Ej: "nu", "bancolombia", "nequi", "visa"
+    var ultimos4: String     // Ej: "3712"
+    var esCredito: Bool
+    var estilo: String       // "obsidian", "titanium", "emerald", "crimson", "cobalt"
+
+    var etiquetaCorta: String {
+        let clean4 = ultimos4.trimmingCharacters(in: .whitespacesAndNewlines)
+        return clean4.isEmpty ? nombre : "\(nombre) ••\(clean4)"
+    }
+
+    static let defaults: [MiTarjetaWallet] = [
+        MiTarjetaWallet(id: "card-nu-3712", nombre: "Nu Débito", marca: "nu", ultimos4: "3712", esCredito: false, estilo: "obsidian"),
+        MiTarjetaWallet(id: "card-bancolombia", nombre: "Bancolombia", marca: "bancolombia", ultimos4: "", esCredito: false, estilo: "titanium"),
+        MiTarjetaWallet(id: "card-nequi", nombre: "Nequi", marca: "nequi", ultimos4: "", esCredito: false, estilo: "emerald")
+    ]
 }
 
 // MARK: - Movimiento Individual de Tarjeta / Apple Pay / Apple Watch
@@ -542,17 +563,19 @@ enum SFIconMapper {
     static func accentColor(for deudaNombre: String) -> Color {
         let lower = deudaNombre.lowercased()
         if lower.contains("moto") {
-            return Color(hex: "#6366F1")
+            return Color(hex: "#0EA5E9")
         } else if lower.contains("universidad") {
             return Color(hex: "#10B981")
         } else if lower.contains("celular") {
-            return Color(hex: "#06B6D4")
+            return Color(hex: "#14B8A6")
         } else if lower.contains("tv") {
             return Color(hex: "#F59E0B")
         } else if lower.contains("tránsito") || lower.contains("transito") {
             return Color(hex: "#EF4444")
+        } else if lower.contains("play") {
+            return Color(hex: "#E11D48")
         }
-        return Color(hex: "#8B5CF6")
+        return Color(hex: "#334155")
     }
 }
 

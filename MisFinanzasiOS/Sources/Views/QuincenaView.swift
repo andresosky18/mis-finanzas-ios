@@ -52,8 +52,8 @@ struct QuincenaView: View {
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .padding(.horizontal, 11)
                                 .padding(.vertical, 6)
-                                .background(FintechPalette.lavenderAccent.opacity(0.14))
-                                .foregroundColor(FintechPalette.lavenderAccent)
+                                .background(FintechPalette.emeraldDeep.opacity(0.14))
+                                .foregroundColor(FintechPalette.emeraldDeep)
                                 .clipShape(Capsule())
                         }
 
@@ -156,7 +156,7 @@ struct QuincenaView: View {
                                                     if let deuda = gasto.deudaDetectada, !deuda.isEmpty {
                                                         Text("· \(deuda)")
                                                             .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                                            .foregroundColor(FintechPalette.lavenderAccent)
+                                                            .foregroundColor(FintechPalette.cobaltAccent)
                                                     }
                                                 }
                                             }
