@@ -4,11 +4,9 @@ import UIKit
 struct MainTabView: View {
     @EnvironmentObject var vm: FinanzasViewModel
     @AppStorage("ios_dark_mode") private var isDarkMode: Bool = false
+    @AppStorage("finanzas_privacy_mode") private var privacyHidden: Bool = false
     @State private var showServerSettings = false
     @State private var selectedTab: Int = 0
-
-    // iOS 26 / iOS 27 activa automáticamente la barra TabView flotante en cápsula Liquid Glass
-    // cuando el binario está estampado con SDK 26.0 y UIDesignRequiresCompatibility = false.
 
     var body: some View {
         TabView(selection: $selectedTab) {
@@ -35,7 +33,7 @@ struct MainTabView: View {
                     .toolbar { toolbarButtons }
             }
             .tabItem {
-                Label("Tarjetas", systemImage: "applewatch")
+                Label("Tarjetas", systemImage: "creditcard.fill")
             }
             .tag(2)
 
@@ -44,7 +42,7 @@ struct MainTabView: View {
                     .toolbar { toolbarButtons }
             }
             .tabItem {
-                Label("Deudas", systemImage: "creditcard.fill")
+                Label("Deudas", systemImage: "chart.line.uptrend.xyaxis")
             }
             .tag(3)
 
@@ -57,7 +55,7 @@ struct MainTabView: View {
             }
             .tag(4)
         }
-        .tint(Color(hex: "#4F46E5"))
+        .tint(FintechPalette.lavenderAccent)
         .onChange(of: selectedTab) { _ in
             vm.triggerHaptic(.light)
         }
@@ -77,23 +75,35 @@ struct MainTabView: View {
 
     @ToolbarContentBuilder
     private var toolbarButtons: some ToolbarContent {
-        // Cápsula Izquierda estilo "Household / Good Morning" con Logo Oficial AW
+        // Header estilo Luma / Bharry: Avatar circular + Saludo dinámico
         ToolbarItem(placement: .topBarLeading) {
-            HStack(spacing: 9) {
-                AWLogoView(size: 30, cornerRadius: 15)
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("Hola, Andrés")
-                        .font(.system(size: 13, weight: .heavy, design: .rounded))
-                    Text("Mis Finanzas")
-                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+            HStack(spacing: 10) {
+                AWLogoView(size: 34, cornerRadius: 17)
+                    .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(DynamicGreeting.text)
+                        .font(.system(size: 11, weight: .semibold, design: .rounded))
                         .foregroundColor(.secondary)
+                    Text("Tu billetera en vivo.")
+                        .font(.system(size: 14, weight: .heavy, design: .rounded))
+                        .foregroundColor(.primary)
                 }
             }
         }
 
-        // Cápsula Derecha Unida "+  •••" (Idéntica a la referencia iOS 27 Household)
+        // Controles Liquid Glass a la derecha: Ojo privacidad + Sincronizar + Menú
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button {
+                vm.triggerHaptic(.light)
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    privacyHidden.toggle()
+                }
+            } label: {
+                Image(systemName: privacyHidden ? "eye.slash" : "eye")
+            }
+
+            Button {
+                vm.triggerHaptic(.light)
                 Task { await vm.fetchAllData() }
             } label: {
                 if vm.isLoading {

@@ -4,8 +4,10 @@ import PhotosUI
 
 struct TarjetasView: View {
     @EnvironmentObject var vm: FinanzasViewModel
+    @AppStorage("finanzas_privacy_mode") private var privacyHidden = false
+    @Environment(\.colorScheme) private var colorScheme
 
-    @State private var selectedCardFilter: String = "Todas"
+    @State private var selectedCardSlide: Int = 0 // 0 = Nu Débito, 1 = Todas / Apple Pay
     @State private var selectedCategoryFilter: String = "Todas"
 
     // Sheets
@@ -17,7 +19,7 @@ struct TarjetasView: View {
     @State private var selectedPhotoItem: PhotosPickerItem? = nil
     @State private var isScanningScreenshot: Bool = false
 
-    // Formulario nueva compra con cualquiera de tus tarjetas / Apple Watch / Celular
+    // Formulario nueva compra
     @State private var comercioInput = ""
     @State private var montoInput = ""
     @State private var categoriaSeleccionada: CategoriaTarjeta = .comida
@@ -25,7 +27,7 @@ struct TarjetasView: View {
     @State private var tarjetaPersonalizada = ""
     @State private var metodoSeleccionado = "Apple Watch"
 
-    // Pegar SMS / Notificación bancaria o resultado de OCR de captura
+    // Pegar SMS / Notificación bancaria
     @State private var bankMessageInput = ""
 
     private let tarjetasDisponibles = [
@@ -50,67 +52,43 @@ struct TarjetasView: View {
         "Pago con QR / Transferencia"
     ]
 
-    private var filtrosTarjetaDinamicos: [String] {
-        var base = ["Todas", "Todas Débito", "Todas Crédito", "Apple Watch"]
-        let tarjetasUsadas = Set(vm.finanzas.gastosTarjeta.map { $0.tarjeta })
-        for t in tarjetasUsadas.sorted() where !base.contains(t) {
-            base.append(t)
-        }
-        return base
+    private func formatAmount(_ val: Double) -> String {
+        privacyHidden ? "$ •••••" : val.copFormatted
     }
 
     private var filteredMovimientos: [GastoTarjetaItem] {
         vm.finanzas.gastosTarjeta.filter { item in
-            let passCard: Bool
-            switch selectedCardFilter {
-            case "Todas":
-                passCard = true
-            case "Todas Débito":
-                passCard = !item.esCredito
-            case "Todas Crédito":
-                passCard = item.esCredito
-            case "Apple Watch":
-                passCard = item.metodo.localizedCaseInsensitiveContains("watch")
-            default:
-                passCard = item.tarjeta.caseInsensitiveCompare(selectedCardFilter) == .orderedSame
+            let passSlide: Bool
+            if selectedCardSlide == 0 {
+                passSlide = true
+            } else {
+                passSlide = item.esCredito || item.metodo.localizedCaseInsensitiveContains("watch")
             }
-
             let passCat = (selectedCategoryFilter == "Todas") ||
                           (item.categoriaEnum.rawValue == selectedCategoryFilter)
-            return passCard && passCat
+            return passSlide && passCat
         }
-    }
-
-    private var resumenPorCategoria: [(categoria: CategoriaTarjeta, total: Double, porcentaje: Double, cantidad: Int)] {
-        let totalGeneral = max(1, vm.finanzas.totalGastadoTarjetas)
-        var resultados: [(CategoriaTarjeta, Double, Double, Int)] = []
-        for cat in CategoriaTarjeta.allCases {
-            let itemsCat = vm.finanzas.gastosTarjeta.filter { $0.categoriaEnum == cat }
-            let suma = itemsCat.reduce(0) { $0 + $1.monto }
-            if suma > 0 {
-                resultados.append((cat, suma, suma / totalGeneral, itemsCat.count))
-            }
-        }
-        return resultados.sorted { $0.1 > $1.1 }
     }
 
     var body: some View {
         let f = vm.finanzas
+        let presupuestoMensualTarjetas = max(1_000_000.0, f.totalGastadoTarjetas * 1.25)
+        let ratioUso = min(1.0, f.totalGastadoTarjetas / presupuestoMensualTarjetas)
 
         ZStack {
             LiquidGlassBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
+                VStack(spacing: 18) {
 
-                    // Toast en vivo cuando entra un pago real desde tu Apple Watch, iPhone o Captura
+                    // Toast en vivo cuando entra un pago real
                     if let toast = vm.lastApplePayToast {
                         HStack(spacing: 10) {
                             Image(systemName: "checkmark.seal.fill")
-                                .font(.system(size: 18, weight: .bold))
+                                .font(.system(size: 17, weight: .bold))
                                 .foregroundColor(.white)
                             Text(toast)
-                                .font(.system(size: 12, weight: .heavy, design: .rounded))
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
                                 .foregroundColor(.white)
                             Spacer()
                             Button {
@@ -121,390 +99,304 @@ struct TarjetasView: View {
                             }
                         }
                         .padding(14)
-                        .background(
-                            LinearGradient(
-                                colors: [Color(hex: "#10B981"), Color(hex: "#059669")],
-                                startPoint: .leading,
-                                endPoint: .trailing
-                            )
-                        )
+                        .background(FintechPalette.emeraldDeep)
                         .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     }
 
-                    // 1. HERO CARD: TODAS TUS TARJETAS DÉBITO Y CRÉDITO (APPLE WATCH + CELULAR)
-                    VStack(spacing: 16) {
-                        HStack {
-                            HStack(spacing: 6) {
-                                Image(systemName: "applewatch.radiowaves.left.and.right")
-                                    .font(.system(size: 12, weight: .heavy))
-                                Text("TODAS MIS TARJETAS · WATCH & CEL")
-                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                    .tracking(0.5)
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Color(hex: "#4F46E5").opacity(0.14))
-                            .foregroundColor(Color(hex: "#4F46E5"))
-                            .clipShape(Capsule())
+                    // 1. TARJETA VIRTUAL 3D METÁLICA ESTILO LUMA (Referencias #4 y #5)
+                    TabView(selection: $selectedCardSlide) {
+                        LumaMetallicCard(
+                            brand: "nu",
+                            tier: "DÉBITO",
+                            last4: "3712",
+                            holder: "ANDRÉS",
+                            footerRight: "apple pay",
+                            style: .lumaPurple
+                        )
+                        .padding(.horizontal, 2)
+                        .tag(0)
 
+                        LumaMetallicCard(
+                            brand: "wallet",
+                            tier: "WATCH & CEL",
+                            last4: "ALL",
+                            holder: "TODAS MIS TARJETAS",
+                            footerRight: "crédito / watch",
+                            style: .apeexObsidian
+                        )
+                        .padding(.horizontal, 2)
+                        .tag(1)
+                    }
+                    .tabViewStyle(.page(indexDisplayMode: .never))
+                    .frame(height: 208)
+
+                    // 2. TARJETA DE BALANCE ESTILO LUMA ("Current balance + DUE pill + thin bar")
+                    VStack(alignment: .leading, spacing: 14) {
+                        HStack(alignment: .center) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Gasto acumulado")
+                                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                                    .foregroundColor(.secondary)
+                                Text(formatAmount(f.totalGastadoTarjetas))
+                                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                                    .tracking(-0.7)
+                            }
                             Spacer()
-
-                            Button {
-                                vm.triggerHaptic(.light)
-                                showShortcutGuideSheet = true
-                            } label: {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "bolt.fill")
-                                    Text("Activar Auto-Registro")
-                                }
-                                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color(hex: "#10B981").opacity(0.16))
-                                .foregroundColor(Color(hex: "#10B981"))
+                            Text(selectedCardSlide == 0 ? "NU · 3712" : "WATCH & CEL")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(FintechPalette.lavenderAccent.opacity(0.14))
+                                .foregroundColor(FintechPalette.lavenderAccent)
                                 .clipShape(Capsule())
-                            }
                         }
 
-                        VStack(spacing: 4) {
-                            Text("Gasto Acumulado con Tarjetas")
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                        LiquidProgressBar(
+                            progress: f.totalGastadoTarjetas > 0 ? max(0.14, ratioUso) : 0.04,
+                            colors: [Color(hex: "#8B6FD1"), Color(hex: "#6D4FC7")],
+                            height: 6
+                        )
+
+                        HStack {
+                            Text("Débito \(formatAmount(f.totalGastadoDebito))")
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
                                 .foregroundColor(.secondary)
-
-                            Text(f.totalGastadoTarjetas.copFormatted)
-                                .font(.system(size: 36, weight: .black, design: .rounded))
-                        }
-
-                        // Resumen Todas tus Tarjetas Débito vs Todas tus Tarjetas Crédito
-                        HStack(spacing: 10) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "creditcard.fill")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(Color(hex: "#10B981"))
-                                    Text("Tarjetas Débito")
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .foregroundColor(.secondary)
-                                }
-                                Text(f.totalGastadoDebito.copFormatted)
-                                    .font(.system(size: 16, weight: .black, design: .rounded))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color(hex: "#10B981").opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-
-                            VStack(alignment: .leading, spacing: 4) {
-                                HStack(spacing: 5) {
-                                    Image(systemName: "creditcard.and.123")
-                                        .font(.system(size: 11, weight: .bold))
-                                        .foregroundColor(Color(hex: "#8B5CF6"))
-                                    Text("Tarjetas Crédito")
-                                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                                        .foregroundColor(.secondary)
-                                }
-                                Text(f.totalGastadoCredito.copFormatted)
-                                    .font(.system(size: 16, weight: .black, design: .rounded))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Color(hex: "#8B5CF6").opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                        }
-
-                        // Botones de Acción Rápida: Nuevo Pago | Escanear Captura de Fotos | Leer Texto
-                        HStack(spacing: 8) {
-                            Button {
-                                vm.triggerHaptic(.light)
-                                comercioInput = ""
-                                montoInput = ""
-                                categoriaSeleccionada = .comida
-                                showAddCompraSheet = true
-                            } label: {
-                                Label("Nuevo Pago", systemImage: "plus.circle.fill")
-                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(Color.primary)
-                                    .foregroundColor(Color(UIColor.systemBackground))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(LiquidScaleButtonStyle())
-
-                            Button {
-                                vm.triggerHaptic(.light)
-                                if let clip = UIPasteboard.general.string, !clip.isEmpty {
-                                    bankMessageInput = clip
-                                } else {
-                                    bankMessageInput = ""
-                                }
-                                showPasteBankTextSheet = true
-                            } label: {
-                                Label("Leer Push / Captura", systemImage: "qrcode.viewfinder")
-                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                    .frame(maxWidth: .infinity)
-                                    .padding(.vertical, 12)
-                                    .background(Color(hex: "#4F46E5").opacity(0.14))
-                                    .foregroundColor(Color(hex: "#4F46E5"))
-                                    .clipShape(Capsule())
-                            }
-                            .buttonStyle(LiquidScaleButtonStyle())
+                            Spacer()
+                            Text("Crédito \(formatAmount(f.totalGastadoCredito))")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundColor(.primary)
                         }
                     }
                     .padding(20)
-                    .liquidGlass(cornerRadius: 30)
+                    .liquidGlass(cornerRadius: 26)
 
-                    // 2. DESGLOSE POR CATEGORÍAS (ESTILO LUKAS)
-                    VStack(alignment: .leading, spacing: 14) {
+                    // 3. DUAL PILL ACTIONS ESTILO LUMA ("Pay card" Negro + "Details" Blanco)
+                    HStack(spacing: 12) {
+                        PrimaryPillButton(title: "Nuevo pago", icon: "plus") {
+                            vm.triggerHaptic(.light)
+                            comercioInput = ""
+                            montoInput = ""
+                            categoriaSeleccionada = .comida
+                            showAddCompraSheet = true
+                        }
+
+                        SecondaryGlassPillButton(title: isScanningScreenshot ? "Leyendo..." : "Leer captura", icon: "qrcode.viewfinder") {
+                            vm.triggerHaptic(.light)
+                            if let clip = UIPasteboard.general.string, !clip.isEmpty {
+                                bankMessageInput = clip
+                            } else {
+                                bankMessageInput = ""
+                            }
+                            showPasteBankTextSheet = true
+                        }
+                    }
+
+                    // 4. CATEGORÍAS EN CUADROS SUAVES ESTILO REFERENCIA #2 (Gowns / Jeans / Shoes...)
+                    VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("Categorías de tus Pagos")
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                            Text("Categorías")
+                                .font(.system(size: 16, weight: .bold, design: .rounded))
                             Spacer()
                             if selectedCategoryFilter != "Todas" {
-                                Button("Mostrar todas") {
+                                Button("Ver todas") {
                                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
                                         selectedCategoryFilter = "Todas"
                                     }
                                 }
-                                .font(.system(size: 12, weight: .bold, design: .rounded))
-                                .foregroundColor(Color(hex: "#4F46E5"))
+                                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                .foregroundColor(FintechPalette.lavenderAccent)
                             }
                         }
+                        .padding(.horizontal, 4)
 
-                        if resumenPorCategoria.isEmpty {
+                        ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 12) {
-                                Image(systemName: "chart.pie.fill")
-                                    .font(.system(size: 22))
-                                    .foregroundColor(Color(hex: "#4F46E5"))
-                                Text("Cuando pagues con tu Apple Watch o Celular, aquí verás cuánto gastas en Comida, Gasolina, Mercado, Suscripciones y más.")
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                    .foregroundColor(.secondary)
-                            }
-                            .padding(.vertical, 6)
-                        } else {
-                            GeometryReader { geo in
-                                HStack(spacing: 4) {
-                                    ForEach(resumenPorCategoria, id: \.categoria.id) { item in
-                                        RoundedRectangle(cornerRadius: 6, style: .continuous)
-                                            .fill(item.categoria.color)
-                                            .frame(width: max(12, (geo.size.width - CGFloat(max(0, resumenPorCategoria.count - 1) * 4)) * item.porcentaje))
-                                    }
-                                }
-                            }
-                            .frame(height: 12)
-                            .clipShape(Capsule())
+                                ForEach(CategoriaTarjeta.allCases) { cat in
+                                    let isSelected = selectedCategoryFilter == cat.rawValue
+                                    let totalCat = f.gastosTarjeta
+                                        .filter { $0.categoriaEnum == cat }
+                                        .reduce(0.0) { $0 + $1.monto }
 
-                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                                ForEach(resumenPorCategoria, id: \.categoria.id) { item in
-                                    let isSelected = selectedCategoryFilter == item.categoria.rawValue
                                     Button {
                                         vm.triggerHaptic(.light)
-                                        withAnimation(.spring(response: 0.32, dampingFraction: 0.8)) {
-                                            selectedCategoryFilter = isSelected ? "Todas" : item.categoria.rawValue
+                                        withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
+                                            selectedCategoryFilter = isSelected ? "Todas" : cat.rawValue
                                         }
                                     } label: {
-                                        HStack(spacing: 10) {
+                                        VStack(spacing: 7) {
                                             ZStack {
-                                                Circle()
-                                                    .fill(item.categoria.color.opacity(0.16))
-                                                    .frame(width: 34, height: 34)
-                                                Image(systemName: item.categoria.sfSymbol)
-                                                    .font(.system(size: 14, weight: .bold))
-                                                    .foregroundColor(item.categoria.color)
+                                                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                    .fill(
+                                                        isSelected
+                                                            ? (colorScheme == .dark ? Color.white : FintechPalette.jetBlack)
+                                                            : (colorScheme == .dark ? Color.white.opacity(0.08) : Color.white.opacity(0.9))
+                                                    )
+                                                    .frame(width: 56, height: 56)
+                                                    .overlay(
+                                                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                                                            .strokeBorder(
+                                                                isSelected ? Color.clear : Color.primary.opacity(0.06),
+                                                                lineWidth: 1
+                                                            )
+                                                    )
+                                                    .shadow(color: Color.black.opacity(0.04), radius: 8, y: 4)
+
+                                                Image(systemName: cat.sfSymbol)
+                                                    .font(.system(size: 20, weight: .medium))
+                                                    .foregroundColor(
+                                                        isSelected
+                                                            ? (colorScheme == .dark ? FintechPalette.jetBlack : .white)
+                                                            : cat.color
+                                                    )
                                             }
 
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                HStack(spacing: 4) {
-                                                    Text(item.categoria.rawValue)
-                                                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                                        .foregroundColor(.primary)
-                                                        .lineLimit(1)
-                                                    Text("\(Int(round(item.porcentaje * 100)))%")
-                                                        .font(.system(size: 10, weight: .bold, design: .rounded))
-                                                        .foregroundColor(.secondary)
-                                                }
-                                                Text(item.total.copFormatted)
-                                                    .font(.system(size: 13, weight: .black, design: .rounded))
-                                                    .foregroundColor(item.categoria.color)
+                                            Text(cat.rawValue)
+                                                .font(.system(size: 11, weight: isSelected ? .bold : .medium, design: .rounded))
+                                                .foregroundColor(isSelected ? .primary : .secondary)
+                                                .lineLimit(1)
+
+                                            if totalCat > 0 {
+                                                Text(formatAmount(totalCat))
+                                                    .font(.system(size: 10, weight: .bold, design: .rounded))
+                                                    .foregroundColor(cat.color)
                                             }
-                                            Spacer(minLength: 0)
                                         }
-                                        .padding(10)
-                                        .background(
-                                            isSelected
-                                                ? item.categoria.color.opacity(0.15)
-                                                : Color.primary.opacity(0.05)
-                                        )
-                                        .overlay(
-                                            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                                .strokeBorder(
-                                                    isSelected ? item.categoria.color : Color.clear,
-                                                    lineWidth: 1.5
-                                                )
-                                        )
-                                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                                        .frame(width: 64)
                                     }
                                     .buttonStyle(LiquidScaleButtonStyle())
                                 }
                             }
-                        }
-                    }
-                    .padding(18)
-                    .liquidGlass(cornerRadius: 28)
-
-                    // 3. PÍLDORAS DE FILTRO POR TARJETA
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 8) {
-                            ForEach(filtrosTarjetaDinamicos, id: \.self) { filtro in
-                                let active = selectedCardFilter == filtro
-                                Button {
-                                    vm.triggerHaptic(.light)
-                                    withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) {
-                                        selectedCardFilter = filtro
-                                    }
-                                } label: {
-                                    Text(filtro)
-                                        .font(.system(size: 13, weight: .bold, design: .rounded))
-                                        .padding(.horizontal, 16)
-                                        .padding(.vertical, 9)
-                                        .background(
-                                            active
-                                                ? Color.primary.opacity(0.14)
-                                                : Color.white.opacity(0.55)
-                                        )
-                                        .foregroundColor(.primary)
-                                        .clipShape(Capsule())
-                                }
-                                .buttonStyle(LiquidScaleButtonStyle())
-                            }
+                            .padding(.vertical, 2)
                         }
                     }
 
-                    // 4. LISTA DE MOVIMIENTOS REALES CON TUS TARJETAS
+                    // 5. ACTIVIDAD RECIENTE ESTILO LUMA ("Studio Coffee / Whole Foods")
                     VStack(alignment: .leading, spacing: 12) {
                         HStack {
-                            Text("Mis Compras con Tarjeta (\(filteredMovimientos.count))")
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
+                            Text("Actividad reciente")
+                                .font(.system(size: 17, weight: .bold, design: .rounded))
                             Spacer()
-                            Button {
-                                showShortcutGuideSheet = true
-                            } label: {
-                                Text("¿Cómo automatizar?")
-                                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                                    .foregroundColor(Color(hex: "#4F46E5"))
+                            PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                                Text("Subir captura")
+                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .foregroundColor(FintechPalette.lavenderAccent)
                             }
                         }
+                        .padding(.horizontal, 4)
 
                         if filteredMovimientos.isEmpty {
-                            VStack(spacing: 10) {
-                                Image(systemName: "applewatch.watchface")
-                                    .font(.system(size: 32))
-                                    .foregroundColor(Color(hex: "#4F46E5"))
-                                Text("Aún no tienes compras registradas en este filtro")
-                                    .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                Text("Puedes escanear una captura de tus notificaciones de Wallet o Nu aquí mismo o usar el atajo automático.")
+                            VStack(spacing: 12) {
+                                ZStack {
+                                    Circle()
+                                        .fill(FintechPalette.lavenderAccent.opacity(0.12))
+                                        .frame(width: 54, height: 54)
+                                    Image(systemName: "applewatch.radiowaves.left.and.right")
+                                        .font(.system(size: 22, weight: .semibold))
+                                        .foregroundColor(FintechPalette.lavenderAccent)
+                                }
+                                Text("Sin pagos registrados aún")
+                                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                                Text("Escanea una captura de tus notificaciones de Wallet o Nu, o usa la automatización con Apple Watch.")
                                     .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundColor(.secondary)
                                     .multilineTextAlignment(.center)
+                                    .padding(.horizontal, 12)
 
-                                HStack(spacing: 10) {
-                                    PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
-                                        Label("Escanear Captura", systemImage: "photo.badge.plus")
-                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 10)
-                                            .background(Color(hex: "#10B981"))
-                                            .foregroundColor(.white)
-                                            .clipShape(Capsule())
+                                PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                                    HStack(spacing: 6) {
+                                        Image(systemName: "photo.badge.plus")
+                                        Text("Escanear captura ahora")
                                     }
-
-                                    Button {
-                                        showShortcutGuideSheet = true
-                                    } label: {
-                                        Text("Guía Apple Watch")
-                                            .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                            .padding(.horizontal, 14)
-                                            .padding(.vertical, 10)
-                                            .background(Color(hex: "#4F46E5"))
-                                            .foregroundColor(.white)
-                                            .clipShape(Capsule())
-                                    }
+                                    .font(.system(size: 13, weight: .bold, design: .rounded))
+                                    .padding(.horizontal, 18)
+                                    .padding(.vertical, 11)
+                                    .background(colorScheme == .dark ? Color.white : FintechPalette.jetBlack)
+                                    .foregroundColor(colorScheme == .dark ? FintechPalette.jetBlack : .white)
+                                    .clipShape(Capsule())
                                 }
-                                .padding(.top, 4)
+                                .padding(.top, 2)
                             }
                             .frame(maxWidth: .infinity)
-                            .padding(.vertical, 20)
+                            .padding(.vertical, 24)
+                            .liquidGlass(cornerRadius: 24)
                         } else {
-                            ForEach(filteredMovimientos) { mov in
-                                let cat = mov.categoriaEnum
-                                HStack(spacing: 12) {
-                                    ZStack {
-                                        Circle()
-                                            .fill(cat.color.opacity(0.15))
-                                            .frame(width: 44, height: 44)
-                                        Image(systemName: cat.sfSymbol)
-                                            .font(.system(size: 18, weight: .bold))
-                                            .foregroundColor(cat.color)
-                                    }
-
-                                    VStack(alignment: .leading, spacing: 4) {
-                                        Text(mov.comercio)
-                                            .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                            .lineLimit(1)
-
-                                        HStack(spacing: 6) {
-                                            Text(cat.rawValue)
-                                                .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                                .padding(.horizontal, 8)
-                                                .padding(.vertical, 2)
-                                                .background(cat.color.opacity(0.15))
+                            VStack(spacing: 0) {
+                                ForEach(Array(filteredMovimientos.enumerated()), id: \.element.id) { idx, mov in
+                                    let cat = mov.categoriaEnum
+                                    HStack(spacing: 14) {
+                                        ZStack {
+                                            Circle()
+                                                .fill(cat.color.opacity(0.13))
+                                                .frame(width: 42, height: 42)
+                                            Image(systemName: cat.sfSymbol)
+                                                .font(.system(size: 16, weight: .semibold))
                                                 .foregroundColor(cat.color)
-                                                .clipShape(Capsule())
+                                        }
 
-                                            Text("\(mov.tarjeta) · \(mov.metodo)")
-                                                .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                        VStack(alignment: .leading, spacing: 3) {
+                                            Text(mov.comercio)
+                                                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                                .lineLimit(1)
+                                            Text("\(mov.fecha) · \(mov.tarjeta)")
+                                                .font(.system(size: 12, weight: .regular, design: .rounded))
                                                 .foregroundColor(.secondary)
                                                 .lineLimit(1)
                                         }
 
-                                        Text(mov.fecha)
-                                            .font(.system(size: 10, weight: .medium, design: .rounded))
-                                            .foregroundColor(.secondary.opacity(0.8))
-                                    }
+                                        Spacer()
 
-                                    Spacer()
-
-                                    VStack(alignment: .trailing, spacing: 6) {
-                                        Text("-\(mov.monto.copFormatted)")
-                                            .font(.system(size: 15, weight: .black, design: .rounded))
-                                            .foregroundColor(.primary)
-
-                                        Button(role: .destructive) {
-                                            Task {
-                                                await vm.sendAction([
-                                                    "accion": "eliminar_gasto_tarjeta",
-                                                    "id": mov.id
-                                                ])
+                                        VStack(alignment: .trailing, spacing: 3) {
+                                            Text("-\(formatAmount(mov.monto))")
+                                                .font(.system(size: 14, weight: .bold, design: .rounded))
+                                            HStack(spacing: 6) {
+                                                Text(cat.rawValue)
+                                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                                    .foregroundColor(cat.color)
+                                                Button(role: .destructive) {
+                                                    Task {
+                                                        await vm.sendAction([
+                                                            "accion": "eliminar_gasto_tarjeta",
+                                                            "id": mov.id
+                                                        ])
+                                                    }
+                                                } label: {
+                                                    Image(systemName: "trash")
+                                                        .font(.system(size: 10, weight: .semibold))
+                                                        .foregroundColor(.secondary.opacity(0.6))
+                                                }
                                             }
-                                        } label: {
-                                            Image(systemName: "trash")
-                                                .font(.system(size: 11, weight: .bold))
-                                                .foregroundColor(.secondary.opacity(0.6))
                                         }
                                     }
+                                    .padding(.horizontal, 16)
+                                    .padding(.vertical, 14)
+
+                                    if idx < filteredMovimientos.count - 1 {
+                                        Divider()
+                                            .padding(.leading, 72)
+                                            .opacity(0.45)
+                                    }
                                 }
-                                .padding(14)
-                                .background(Color.primary.opacity(0.04))
-                                .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
                             }
+                            .liquidGlass(cornerRadius: 24)
                         }
                     }
-                    .padding(18)
-                    .liquidGlass(cornerRadius: 28)
+
+                    // 6. BANNER LAVANDA SUAVE ESTILO LUMA ("Your credit is looking good")
+                    SoftInsightBanner(
+                        icon: "applewatch.radiowaves.left.and.right",
+                        title: "Auto-registro con Apple Watch y Nu",
+                        subtitle: "Configurar acción nativa con iPhone bloqueado",
+                        accent: FintechPalette.lavenderAccent
+                    ) {
+                        showShortcutGuideSheet = true
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 145)
+                .padding(.bottom, 140)
+            }
+            .refreshable {
+                await vm.fetchAllData()
             }
         }
         .onChange(of: vm.shouldOpenQuickScannerSheet) { abrir in
@@ -551,7 +443,7 @@ struct TarjetasView: View {
                             .keyboardType(.numberPad)
                     }
 
-                    Section("Categoría Detectada (Puedes cambiarla)") {
+                    Section("Categoría Detectada") {
                         Picker("Categoría", selection: $categoriaSeleccionada) {
                             ForEach(CategoriaTarjeta.allCases) { cat in
                                 Label(cat.rawValue, systemImage: cat.sfSymbol)
@@ -560,14 +452,14 @@ struct TarjetasView: View {
                         }
                     }
 
-                    Section("¿Con cuál de tus tarjetas pagaste?") {
+                    Section("Tarjeta y Método") {
                         Picker("Tarjeta", selection: $tarjetaSeleccionada) {
                             ForEach(tarjetasDisponibles, id: \.self) { t in
                                 Text(t).tag(t)
                             }
                         }
                         if tarjetaSeleccionada == "Otra Tarjeta..." {
-                            TextField("Escribe el nombre de tu tarjeta (Ej: Débito Colpatria)", text: $tarjetaPersonalizada)
+                            TextField("Escribe el nombre de tu tarjeta", text: $tarjetaPersonalizada)
                         }
                         Picker("Dispositivo", selection: $metodoSeleccionado) {
                             ForEach(metodosDisponibles, id: \.self) { m in
@@ -615,7 +507,7 @@ struct TarjetasView: View {
             }
             .presentationDetents([.large])
         }
-        // MODAL 2: ESCÁNER DE CAPTURAS DE PANTALLA Y LECTOR DE NOTIFICACIONES PUSH / QR / SMS
+        // MODAL 2: ESCÁNER DE CAPTURAS Y LECTOR DE PUSH / QR / SMS
         .sheet(isPresented: $showPasteBankTextSheet) {
             NavigationStack {
                 Form {
@@ -624,11 +516,11 @@ struct TarjetasView: View {
                             HStack(spacing: 10) {
                                 Image(systemName: isScanningScreenshot ? "hourglass" : "photo.on.rectangle.angled")
                                     .font(.system(size: 20, weight: .bold))
-                                    .foregroundColor(Color(hex: "#10B981"))
+                                    .foregroundColor(FintechPalette.emeraldDeep)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(isScanningScreenshot ? "Leyendo pagos de la imagen..." : "Elegir Captura de Pantalla de Fotos")
                                         .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                    Text("Detecta todas las compras de Wallet, Nu, Bancolombia o Nequi que salgan en la captura y las guarda de una vez.")
+                                    Text("Detecta todas las compras de Wallet, Nu, Bancolombia o Nequi de una sola vez.")
                                         .font(.system(size: 11))
                                         .foregroundColor(.secondary)
                                 }
@@ -640,7 +532,7 @@ struct TarjetasView: View {
                     Section("2. O pega el texto de la notificación / SMS") {
                         TextEditor(text: $bankMessageInput)
                             .frame(minHeight: 100)
-                        Text("Soporta notificaciones de Wallet ('Nu / Eds Coesco / COP 20,465') y de Nubank (incluso cortadas como 'Compra aprobada por $3.9... Compra en PATRIMONIO AUT DE ESTR').")
+                        Text("Soporta Wallet ('Nu / Eds Coesco / COP 20,465') y Nubank incluso cortadas ('Compra aprobada por $3.9...').")
                             .font(.system(size: 11))
                             .foregroundColor(.secondary)
                     }
@@ -673,7 +565,7 @@ struct TarjetasView: View {
                                 }
                             }
                             .fontWeight(.bold)
-                            .foregroundColor(Color(hex: "#10B981"))
+                            .foregroundColor(FintechPalette.emeraldDeep)
                         }
                     }
                 }
@@ -687,7 +579,7 @@ struct TarjetasView: View {
             }
             .presentationDetents([.large])
         }
-        // MODAL 3: GUÍA DE CONFIGURACIÓN PARA QUE FUNCIONE INCLUSO CON EL IPHONE BLOQUEADO
+        // MODAL 3: GUÍA AUTOMATIZACIÓN CON IPHONE BLOQUEADO
         .sheet(isPresented: $showShortcutGuideSheet) {
             NavigationStack {
                 ScrollView {
@@ -695,53 +587,45 @@ struct TarjetasView: View {
                         HStack(spacing: 12) {
                             ZStack {
                                 Circle()
-                                    .fill(Color(hex: "#10B981").opacity(0.15))
+                                    .fill(FintechPalette.lavenderAccent.opacity(0.15))
                                     .frame(width: 52, height: 52)
-                                Image(systemName: "lock.open.applewatch")
-                                    .font(.system(size: 24, weight: .bold))
-                                    .foregroundColor(Color(hex: "#10B981"))
+                                Image(systemName: "applewatch.radiowaves.left.and.right")
+                                    .font(.system(size: 22, weight: .bold))
+                                    .foregroundColor(FintechPalette.lavenderAccent)
                             }
                             VStack(alignment: .leading, spacing: 2) {
-                                Text("Registro con iPhone Bloqueado o Prendido")
-                                    .font(.system(size: 17, weight: .black, design: .rounded))
-                                Text("Guarda pagos de Apple Watch, Wallet y Nu")
-                                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                Text("Apple Watch y iPhone Bloqueado")
+                                    .font(.system(size: 17, weight: .bold, design: .rounded))
+                                Text("Acción nativa integrada en iOS Atajos")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundColor(.secondary)
                             }
                         }
 
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("1️⃣ PARA QUE GUARDE AUNQUE EL IPHONE ESTÉ BLOQUEADO")
-                                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                .foregroundColor(Color(hex: "#4F46E5"))
-
+                        VStack(alignment: .leading, spacing: 14) {
                             ShortcutStepRow(
                                 step: "1",
-                                title: "Usa la acción de Mis Finanzas en lugar de 'Abrir URL'",
-                                subtitle: "En el atajo 'Pagar en MisFinanzas', busca abajo la app 'Mis Finanzas' y elige 'Auto-Detectar Pago de Correo, Push, SMS o QR' (o 'Registrar Pago con Tarjeta o Apple Watch'). Esa acción corre en segundo plano sin desbloquear la pantalla."
+                                title: "Atajos → Automatización → '+' → Transacción",
+                                subtitle: "Marca tus tarjetas (Nu, etc.) y elige 'Ejecutar inmediatamente'."
                             )
                             ShortcutStepRow(
                                 step: "2",
-                                title: "En la Automatización de Wallet ('Transacción')",
-                                subtitle: "Asegúrate de que dentro del bloque 'Ejecutar atajo Pagar en MisFinanzas' tengas seleccionada 'Entrada: Entrada del atajo' (o pon los bloques directamente dentro de la automatización Transacción)."
+                                title: "Busca 'Mis Finanzas' y agrega 'Registrar Pago con Tarjeta o Apple Watch'",
+                                subtitle: "Esta acción nativa funciona en segundo plano aunque el iPhone esté bloqueado en tu bolsillo."
+                            )
+                            ShortcutStepRow(
+                                step: "3",
+                                title: "Conecta Monto, Comercio y Tarjeta desde 'Entrada del atajo'",
+                                subtitle: "Te llegará una notificación al Apple Watch y iPhone confirmando la categoría guardada."
                             )
                         }
                         .padding(16)
-                        .background(Color.primary.opacity(0.05))
-                        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
+                        .liquidGlass(cornerRadius: 22)
 
-                        Button {
+                        PrimaryPillButton(title: "Abrir App Atajos ahora", icon: "arrow.up.forward.app.fill") {
                             if let shortcutsURL = URL(string: "shortcuts://") {
                                 UIApplication.shared.open(shortcutsURL)
                             }
-                        } label: {
-                            Label("Abrir App 'Atajos' de mi iPhone Ahora", systemImage: "arrow.up.forward.app.fill")
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                .frame(maxWidth: .infinity)
-                                .padding(.vertical, 14)
-                                .background(Color(hex: "#4F46E5"))
-                                .foregroundColor(.white)
-                                .clipShape(Capsule())
                         }
                     }
                     .padding(20)
@@ -759,6 +643,150 @@ struct TarjetasView: View {
     }
 }
 
+// MARK: - Tarjeta Virtual Metálica 3D Estilo Luma / Apeex
+struct LumaMetallicCard: View {
+    enum CardStyle { case lumaPurple, apeexObsidian }
+
+    let brand: String
+    let tier: String
+    let last4: String
+    let holder: String
+    let footerRight: String
+    let style: CardStyle
+
+    var body: some View {
+        ZStack {
+            // Base metálica con reflejo diagonal
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    style == .lumaPurple
+                        ? LinearGradient(
+                            colors: [
+                                Color(hex: "#9B7DE0"),
+                                Color(hex: "#785BC2"),
+                                Color(hex: "#583E9E"),
+                                Color(hex: "#8F70D6")
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                        : LinearGradient(
+                            colors: [
+                                Color(hex: "#252732"),
+                                Color(hex: "#131419"),
+                                Color(hex: "#090A0E"),
+                                Color(hex: "#1E202B")
+                            ],
+                            startPoint: .topLeading,
+                            endPoint: .bottomTrailing
+                        )
+                )
+
+            // Brillo diagonal satinado
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color.white.opacity(style == .lumaPurple ? 0.24 : 0.14),
+                            Color.clear,
+                            Color.black.opacity(0.22),
+                            Color.white.opacity(0.10)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+
+            // Anillos concéntricos geométricos finos (Firma visual exacta de Luma)
+            GeometryReader { geo in
+                ZStack {
+                    ForEach(0..<3, id: \.self) { ring in
+                        Circle()
+                            .stroke(Color.white.opacity(0.14 - Double(ring) * 0.03), lineWidth: 1)
+                            .frame(width: 150 + CGFloat(ring) * 34, height: 150 + CGFloat(ring) * 34)
+                            .position(x: geo.size.width * 0.72, y: geo.size.height * 0.45)
+                    }
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
+
+            // Contenido de la Tarjeta
+            VStack(alignment: .leading, spacing: 0) {
+                HStack(alignment: .center) {
+                    Text(brand)
+                        .font(.system(size: 26, weight: .bold, design: .rounded))
+                        .tracking(-0.8)
+                        .foregroundColor(.white)
+                    Spacer()
+                    Text(tier)
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .tracking(1.6)
+                        .foregroundColor(.white.opacity(0.85))
+                }
+
+                Spacer()
+
+                // Chip EMV metálico + NFC
+                HStack(spacing: 12) {
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .fill(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.85), Color.white.opacity(0.45)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            )
+                        )
+                        .frame(width: 38, height: 28)
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.5), lineWidth: 0.8)
+                        )
+
+                    Image(systemName: "wave.3.right")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundColor(.white.opacity(0.85))
+                }
+
+                Spacer()
+
+                HStack(alignment: .bottom) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("••••  \(last4)")
+                            .font(.system(size: 14, weight: .semibold, design: .monospaced))
+                            .foregroundColor(.white.opacity(0.95))
+                        Text(holder)
+                            .font(.system(size: 10, weight: .semibold, design: .rounded))
+                            .tracking(1.2)
+                            .foregroundColor(.white.opacity(0.75))
+                    }
+                    Spacer()
+                    Text(footerRight)
+                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                        .foregroundColor(.white.opacity(0.95))
+                }
+            }
+            .padding(22)
+        }
+        .overlay(
+            RoundedRectangle(cornerRadius: 26, style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.08)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    ),
+                    lineWidth: 1.1
+                )
+        )
+        .shadow(
+            color: (style == .lumaPurple ? Color(hex: "#6D4FC7") : Color.black).opacity(0.28),
+            radius: 18,
+            x: 0,
+            y: 10
+        )
+    }
+}
+
 struct ShortcutStepRow: View {
     let step: String
     let title: String
@@ -767,17 +795,17 @@ struct ShortcutStepRow: View {
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Text(step)
-                .font(.system(size: 13, weight: .black, design: .rounded))
+                .font(.system(size: 12, weight: .bold, design: .rounded))
                 .foregroundColor(.white)
-                .frame(width: 26, height: 26)
-                .background(Color(hex: "#4F46E5"))
+                .frame(width: 24, height: 24)
+                .background(FintechPalette.jetBlack)
                 .clipShape(Circle())
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.system(size: 14, weight: .heavy, design: .rounded))
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
                 Text(subtitle)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
+                    .font(.system(size: 12, weight: .regular, design: .rounded))
                     .foregroundColor(.secondary)
             }
         }

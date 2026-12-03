@@ -3,6 +3,9 @@ import UIKit
 
 struct DeudasView: View {
     @EnvironmentObject var vm: FinanzasViewModel
+    @AppStorage("finanzas_privacy_mode") private var privacyHidden = false
+    @Environment(\.colorScheme) private var colorScheme
+
     @State private var deudaSeleccionada: DeudaItem?
     @State private var montoAbono: String = ""
     @State private var showNuevaDeuda = false
@@ -14,6 +17,10 @@ struct DeudasView: View {
     @State private var formCuota = ""
     @State private var formIcono = "credit-card"
 
+    private func formatAmount(_ val: Double) -> String {
+        privacyHidden ? "$ •••••••" : val.copFormatted
+    }
+
     var body: some View {
         let f = vm.finanzas
         let totalInicial = f.deudasLista.reduce(0.0) { $0 + $1.total }
@@ -24,167 +31,181 @@ struct DeudasView: View {
             LiquidGlassBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                VStack(spacing: 16) {
 
-                    // 1. TARJETA CORAL SIGNATURE ESTILO "monzo" (Referencia #4)
-                    VStack(spacing: 20) {
+                    // 1. RESUMEN DE DEUDA ESTILO LUMA (Limpio, Cristal Líquido + Barra de Avance)
+                    VStack(alignment: .leading, spacing: 14) {
                         HStack(alignment: .top) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text("mis deudas")
-                                    .font(.system(size: 22, weight: .black, design: .rounded))
-                                    .foregroundColor(.white)
-                                Label(
-                                    "\(String(format: "%.1f%%", progresoGlobal * 100)) pagado (\(totalPagado.copFormatted))",
-                                    systemImage: "creditcard.fill"
-                                )
-                                .font(.system(size: 11, weight: .bold, design: .rounded))
-                                .foregroundColor(.white.opacity(0.85))
-                            }
-
-                            Spacer()
-
-                            VStack(alignment: .trailing, spacing: 2) {
-                                Text(f.totalDeudaPendiente.copFormatted)
-                                    .font(.system(size: 24, weight: .black, design: .rounded))
-                                    .foregroundColor(.white)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("Saldo pendiente total")
+                                    .font(.system(size: 13, weight: .medium, design: .rounded))
+                                    .foregroundColor(.secondary)
+                                Text(formatAmount(f.totalDeudaPendiente))
+                                    .font(.system(size: 34, weight: .bold, design: .rounded))
+                                    .tracking(-0.8)
                                     .minimumScaleFactor(0.75)
                                     .lineLimit(1)
-                                Text("Saldo Pendiente")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
-                                    .foregroundColor(.white.opacity(0.8))
-                            }
-                        }
-
-                        // Botones Píldora Oscuros Translúcidos estilo "+ Add money | Cards | •••" de Monzo
-                        HStack(spacing: 8) {
-                            Button {
-                                formNombre = ""
-                                formTotal = ""
-                                formCuota = ""
-                                formIcono = "credit-card"
-                                showNuevaDeuda = true
-                            } label: {
-                                Label("Nueva deuda", systemImage: "plus.circle.fill")
-                                    .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                    .padding(.horizontal, 14)
-                                    .padding(.vertical, 8)
-                                    .background(Color.black.opacity(0.32))
-                                    .foregroundColor(.white)
-                                    .clipShape(Capsule())
-                            }
-
-                            if let primera = f.deudasLista.first {
-                                Button {
-                                    montoAbono = String(Int(primera.cuota))
-                                    deudaSeleccionada = primera
-                                } label: {
-                                    Label("Abonar cuota", systemImage: "creditcard.fill")
-                                        .font(.system(size: 12, weight: .heavy, design: .rounded))
-                                        .padding(.horizontal, 14)
-                                        .padding(.vertical, 8)
-                                        .background(Color.black.opacity(0.32))
-                                        .foregroundColor(.white)
-                                        .clipShape(Capsule())
-                                }
                             }
 
                             Spacer()
+
+                            Text("\(String(format: "%.1f%%", progresoGlobal * 100)) PAGADO")
+                                .font(.system(size: 11, weight: .bold, design: .rounded))
+                                .padding(.horizontal, 11)
+                                .padding(.vertical, 6)
+                                .background(FintechPalette.emeraldDeep.opacity(0.14))
+                                .foregroundColor(FintechPalette.emeraldDeep)
+                                .clipShape(Capsule())
+                        }
+
+                        LiquidProgressBar(
+                            progress: progresoGlobal,
+                            colors: [Color(hex: "#8B6FD1"), Color(hex: "#22C55E")],
+                            height: 7
+                        )
+
+                        HStack {
+                            Text("Pagado: \(formatAmount(totalPagado))")
+                                .font(.system(size: 12, weight: .medium, design: .rounded))
+                                .foregroundColor(.secondary)
+                            Spacer()
+                            Text("Original: \(formatAmount(totalInicial))")
+                                .font(.system(size: 12, weight: .bold, design: .rounded))
+                                .foregroundColor(.primary)
                         }
                     }
                     .padding(20)
-                    .background(
-                        LinearGradient(
-                            colors: [Color(hex: "#E11D48"), Color(hex: "#CD1713"), Color(hex: "#EA580C")],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
-                    .shadow(color: Color(hex: "#CD1713").opacity(0.28), radius: 16, y: 8)
+                    .liquidGlass(cornerRadius: 26)
 
-                    // 2. TARJETAS FLOTANTES INDIVIDUALES DE CADA DEUDA (Estilo Household Referencia #3)
+                    // 2. DUAL PILL ACTIONS ESTILO LUMA ("Abonar cuota" Negro + "Nueva deuda" Blanco)
+                    HStack(spacing: 12) {
+                        if let primera = f.deudasLista.first {
+                            PrimaryPillButton(title: "Abonar cuota", icon: "checkmark.circle.fill") {
+                                montoAbono = String(Int(primera.cuota))
+                                deudaSeleccionada = primera
+                            }
+                        }
+
+                        SecondaryGlassPillButton(title: "Nueva deuda", icon: "plus") {
+                            formNombre = ""
+                            formTotal = ""
+                            formCuota = ""
+                            formIcono = "credit-card"
+                            showNuevaDeuda = true
+                        }
+                    }
+
+                    // 3. ENCABEZADO DE CRÉDITOS ACTIVOS
+                    HStack {
+                        Text("Créditos activos (\(f.deudasLista.count))")
+                            .font(.system(size: 17, weight: .bold, design: .rounded))
+                        Spacer()
+                        Text("Toca + Abonar")
+                            .font(.system(size: 12, weight: .medium, design: .rounded))
+                            .foregroundColor(.secondary)
+                    }
+                    .padding(.horizontal, 4)
+                    .padding(.top, 2)
+
+                    // 4. TARJETAS INDIVIDUALES MINIMALISTAS CON LIQUID GLASS
                     ForEach(f.deudasLista) { deuda in
                         let accent = SFIconMapper.accentColor(for: deuda.nombre)
 
-                        VStack(spacing: 12) {
-                            HStack(spacing: 12) {
+                        VStack(spacing: 14) {
+                            HStack(spacing: 13) {
                                 ZStack {
-                                    Circle()
-                                        .fill(accent.opacity(0.15))
+                                    RoundedRectangle(cornerRadius: 15, style: .continuous)
+                                        .fill(accent.opacity(0.13))
                                         .frame(width: 44, height: 44)
                                     Image(systemName: SFIconMapper.symbol(for: deuda.icono))
-                                        .font(.system(size: 17, weight: .bold))
+                                        .font(.system(size: 18, weight: .semibold))
                                         .foregroundColor(accent)
                                 }
 
-                                VStack(alignment: .leading, spacing: 4) {
+                                VStack(alignment: .leading, spacing: 3) {
                                     Text(deuda.nombre)
-                                        .font(.system(size: 16, weight: .heavy, design: .rounded))
+                                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                                        .lineLimit(1)
 
-                                    Text("\(String(format: "%.1f%%", deuda.porcentaje * 100)) abonado · Cuota \(deuda.cuota.copFormatted)")
-                                        .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                        .padding(.horizontal, 9)
-                                        .padding(.vertical, 3)
-                                        .background(accent.opacity(0.14))
-                                        .foregroundColor(accent)
-                                        .clipShape(Capsule())
+                                    HStack(spacing: 6) {
+                                        Text("\(String(format: "%.0f%%", deuda.porcentaje * 100)) pagado")
+                                            .font(.system(size: 11, weight: .semibold, design: .rounded))
+                                            .foregroundColor(accent)
+                                        Text("·")
+                                            .foregroundColor(.secondary)
+                                        Text("Cuota \(formatAmount(deuda.cuota))")
+                                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                                            .foregroundColor(.secondary)
+                                            .lineLimit(1)
+                                    }
                                 }
 
                                 Spacer()
 
-                                VStack(alignment: .trailing, spacing: 5) {
-                                    Text(deuda.pendiente.copFormatted)
-                                        .font(.system(size: 15, weight: .black, design: .rounded))
-
-                                    HStack(spacing: 6) {
-                                        Button {
-                                            formNombre = deuda.nombre
-                                            formTotal = String(Int(deuda.total))
-                                            formPendiente = String(Int(deuda.pendiente))
-                                            formCuota = String(Int(deuda.cuota))
-                                            formIcono = deuda.icono
-                                            deudaEditar = deuda
-                                        } label: {
-                                            Image(systemName: "pencil")
-                                                .font(.system(size: 11, weight: .bold))
-                                                .frame(width: 26, height: 26)
-                                                .background(Color.primary.opacity(0.08))
-                                                .clipShape(Circle())
-                                        }
-                                        .buttonStyle(.plain)
-
-                                        if deuda.pendiente > 0 {
-                                            Button {
-                                                montoAbono = String(Int(deuda.cuota))
-                                                deudaSeleccionada = deuda
-                                            } label: {
-                                                Text("+ Abonar")
-                                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                                    .padding(.horizontal, 10)
-                                                    .padding(.vertical, 5)
-                                                    .background(accent)
-                                                    .foregroundColor(.white)
-                                                    .clipShape(Capsule())
-                                            }
-                                            .buttonStyle(.plain)
-                                        }
-                                    }
+                                VStack(alignment: .trailing, spacing: 3) {
+                                    Text(formatAmount(deuda.pendiente))
+                                        .font(.system(size: 16, weight: .bold, design: .rounded))
+                                    Text(deuda.etaTexto)
+                                        .font(.system(size: 10, weight: .semibold, design: .rounded))
+                                        .foregroundColor(.secondary)
                                 }
                             }
 
                             LiquidProgressBar(
                                 progress: deuda.porcentaje,
-                                colors: [accent, accent.opacity(0.75)],
-                                height: 7
+                                colors: [accent, accent.opacity(0.7)],
+                                height: 6
                             )
+
+                            HStack(spacing: 8) {
+                                Text("Total: \(formatAmount(deuda.total))")
+                                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                                    .foregroundColor(.secondary)
+
+                                Spacer()
+
+                                Button {
+                                    formNombre = deuda.nombre
+                                    formTotal = String(Int(deuda.total))
+                                    formPendiente = String(Int(deuda.pendiente))
+                                    formCuota = String(Int(deuda.cuota))
+                                    formIcono = deuda.icono
+                                    deudaEditar = deuda
+                                } label: {
+                                    Image(systemName: "pencil")
+                                        .font(.system(size: 11, weight: .bold))
+                                        .foregroundColor(.secondary)
+                                        .frame(width: 30, height: 30)
+                                        .background(Color.primary.opacity(0.06))
+                                        .clipShape(Circle())
+                                }
+                                .buttonStyle(.plain)
+
+                                if deuda.pendiente > 0 {
+                                    Button {
+                                        vm.triggerHaptic(.light)
+                                        montoAbono = String(Int(deuda.cuota))
+                                        deudaSeleccionada = deuda
+                                    } label: {
+                                        Text("+ Abonar")
+                                            .font(.system(size: 12, weight: .bold, design: .rounded))
+                                            .padding(.horizontal, 14)
+                                            .padding(.vertical, 7)
+                                            .background(colorScheme == .dark ? Color.white : FintechPalette.jetBlack)
+                                            .foregroundColor(colorScheme == .dark ? FintechPalette.jetBlack : .white)
+                                            .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(LiquidScaleButtonStyle())
+                                }
+                            }
                         }
-                        .padding(16)
-                        .liquidGlass(cornerRadius: 26)
+                        .padding(18)
+                        .liquidGlass(cornerRadius: 24)
                     }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 105)
+                .padding(.bottom, 130)
             }
             .refreshable {
                 await vm.fetchAllData()
@@ -232,7 +253,7 @@ struct DeudasView: View {
                                 Spacer()
                                 Label("Confirmar Abono", systemImage: "checkmark.seal.fill")
                                     .fontWeight(.bold)
-                                    .foregroundColor(Color(hex: "#10B981"))
+                                    .foregroundColor(FintechPalette.emeraldDeep)
                                 Spacer()
                             }
                         }
@@ -326,6 +347,7 @@ struct DeudasView: View {
                             Label("Celular", systemImage: "iphone").tag("phone")
                             Label("Televisor", systemImage: "tv.fill").tag("tv")
                             Label("Universidad", systemImage: "graduationcap.fill").tag("graduation-cap")
+                            Label("Consola / Juegos", systemImage: "gamecontroller.fill").tag("gamepad-2")
                             Label("Crédito / Tarjeta", systemImage: "creditcard.fill").tag("credit-card")
                         }
                     }
@@ -369,8 +391,8 @@ struct QuickAmountChip: View {
                 .font(.system(size: 12, weight: .bold, design: .rounded))
                 .padding(.horizontal, 12)
                 .padding(.vertical, 6)
-                .background(Color(hex: "#6366F1").opacity(0.16))
-                .foregroundColor(Color(hex: "#6366F1"))
+                .background(FintechPalette.lavenderAccent.opacity(0.14))
+                .foregroundColor(FintechPalette.lavenderAccent)
                 .clipShape(Capsule())
         }
         .buttonStyle(LiquidScaleButtonStyle())

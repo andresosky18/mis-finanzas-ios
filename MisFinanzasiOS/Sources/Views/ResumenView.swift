@@ -4,7 +4,10 @@ import UIKit
 struct ResumenView: View {
     @EnvironmentObject var vm: FinanzasViewModel
     @Binding var selectedTab: Int
-    @State private var privacyHidden = false
+    @AppStorage("finanzas_privacy_mode") private var privacyHidden = false
+    @Environment(\.colorScheme) private var colorScheme
+
+    @State private var selectedQuincena = 0 // 0 = Q1 (Día 10), 1 = Q2 (Día 30)
     @State private var showEditNomina = false
     @State private var showAllHistorial = false
     @State private var nuevoSueldo = ""
@@ -16,23 +19,35 @@ struct ResumenView: View {
 
     var body: some View {
         let f = vm.finanzas
+        let totalInicialDeudas = f.deudasLista.reduce(0.0) { $0 + $1.total }
+        let totalPagadoDeudas = max(0, totalInicialDeudas - f.totalDeudaPendiente)
+        let pctDeudaPagada = totalInicialDeudas > 0 ? (totalPagadoDeudas / totalInicialDeudas) * 100 : 0
+
+        let netoActual = selectedQuincena == 0 ? f.netoQ1 : f.netoQ2
+        let libreActual = selectedQuincena == 0 ? f.flujoQ1 : f.flujoQ2
+        let ratioGastoNeto = netoActual > 0 ? min(1.0, f.totalGastosQuincena / netoActual) : 0
 
         ZStack {
             LiquidGlassBackground()
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 16) {
+                VStack(spacing: 18) {
 
-                    // 1. HERO BALANCE CARD + 3 QUICK ACTIONS (Inspirado en Referencias #1 y #2 Algbra)
-                    VStack(spacing: 16) {
+                    // 1. HERO BALANCE CENTRAL (Inspirado en Referencia #6 Bharry + #7 Earn)
+                    VStack(spacing: 14) {
                         HStack {
-                            Text("COP · Mensual")
-                                .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 5)
-                                .background(Color(hex: "#CD1713").opacity(0.14))
-                                .foregroundColor(Color(hex: "#CD1713"))
-                                .clipShape(Capsule())
+                            HStack(spacing: 6) {
+                                Circle()
+                                    .fill(FintechPalette.emeraldBright)
+                                    .frame(width: 7, height: 7)
+                                Text("COP · En vivo")
+                                    .font(.system(size: 11, weight: .bold, design: .rounded))
+                                    .foregroundColor(.secondary)
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.primary.opacity(0.045))
+                            .clipShape(Capsule())
 
                             Spacer()
 
@@ -42,255 +57,235 @@ struct ResumenView: View {
                                 nuevoBono = String(Int(f.bonoQ1))
                                 showEditNomina = true
                             } label: {
-                                HStack(spacing: 4) {
-                                    Text("Nómina")
-                                    Image(systemName: "pencil")
+                                HStack(spacing: 5) {
+                                    Text("Editar nómina")
+                                    Image(systemName: "slider.horizontal.3")
                                 }
                                 .font(.system(size: 11, weight: .bold, design: .rounded))
                                 .foregroundColor(.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 5)
+                                .background(Color.primary.opacity(0.045))
+                                .clipShape(Capsule())
                             }
                         }
 
-                        // Balance Gigante Centrado con Botón Ojo de Privacidad
-                        VStack(spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text("Ingresos Totales del Mes")
-                                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                                    .foregroundColor(.secondary)
+                        VStack(spacing: 6) {
+                            Text("Ingresos totales del mes")
+                                .font(.system(size: 13, weight: .medium, design: .rounded))
+                                .foregroundColor(.secondary)
+
+                            HStack(spacing: 10) {
+                                Text(formatAmount(f.totalIngresosMensual))
+                                    .font(.system(size: 38, weight: .bold, design: .rounded))
+                                    .tracking(-0.8)
+                                    .minimumScaleFactor(0.7)
+                                    .lineLimit(1)
+
                                 Button {
                                     vm.triggerHaptic(.light)
                                     withAnimation(.easeInOut(duration: 0.2)) {
                                         privacyHidden.toggle()
                                     }
                                 } label: {
-                                    Image(systemName: privacyHidden ? "eye.slash.fill" : "eye.fill")
-                                        .font(.system(size: 12, weight: .bold))
+                                    Image(systemName: privacyHidden ? "eye.slash" : "eye")
+                                        .font(.system(size: 16, weight: .medium))
                                         .foregroundColor(.secondary)
                                 }
                             }
 
-                            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                                Text(formatAmount(f.totalIngresosMensual))
-                                    .font(.system(size: 36, weight: .black, design: .rounded))
-                                    .minimumScaleFactor(0.75)
-                                    .lineLimit(1)
-                                if !privacyHidden {
-                                    Text(",00")
-                                        .font(.system(size: 18, weight: .heavy, design: .rounded))
-                                        .foregroundColor(.secondary.opacity(0.65))
-                                }
+                            // Pill estilo "4.98% APY" (Referencia #7)
+                            HStack(spacing: 6) {
+                                Image(systemName: "chart.bar.fill")
+                                    .font(.system(size: 11, weight: .bold))
+                                    .foregroundColor(FintechPalette.emeraldBright)
+                                Text("\(String(format: "%.1f%%", pctDeudaPagada)) deudas pagadas")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundColor(.primary.opacity(0.85))
                             }
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Color.primary.opacity(0.055))
+                            .clipShape(Capsule())
                         }
                         .padding(.vertical, 4)
 
-                        // 3 Quick Action Squircle Tiles (Idénticos a Send / QR / Receive de Referencia #1)
+                        // 3 Quick Actions Minimalistas (Idénticas a Send / QR / Receive en Referencia #6)
                         HStack(spacing: 10) {
                             QuickActionTile(
                                 title: "Tarjetas",
-                                icon: "applewatch"
+                                icon: "creditcard",
+                                tint: FintechPalette.lavenderAccent
                             ) {
                                 selectedTab = 2
                             }
 
                             QuickActionTile(
-                                title: "Quincena",
-                                icon: "checklist"
+                                title: "Leer QR",
+                                icon: "qrcode.viewfinder",
+                                tint: FintechPalette.jetBlack
                             ) {
-                                selectedTab = 1
+                                selectedTab = 2
+                                vm.shouldOpenQuickScannerSheet = true
                             }
 
                             QuickActionTile(
-                                title: "Deudas",
-                                icon: "creditcard.fill"
+                                title: "Ahorrar",
+                                icon: "arrow.down.circle",
+                                tint: FintechPalette.emeraldDeep
                             ) {
-                                selectedTab = 3
+                                selectedTab = 4
                             }
                         }
                     }
                     .padding(20)
-                    .liquidGlass(cornerRadius: 30)
+                    .liquidGlass(cornerRadius: 28)
 
-                    // 2. SAVING CUBE "FONDO CORVANCA" (Idéntico a "Cubes -> Emergency Fund" de Referencia #2 Algbra)
-                    Button {
-                        selectedTab = 4
-                    } label: {
-                        VStack(spacing: 12) {
-                            HStack {
-                                HStack(spacing: 6) {
-                                    Text("Fondo de Ahorro")
-                                        .font(.system(size: 14, weight: .heavy, design: .rounded))
-                                        .foregroundColor(.primary)
-                                    Text("1")
-                                        .font(.system(size: 11, weight: .heavy, design: .rounded))
-                                        .frame(width: 20, height: 20)
-                                        .background(Color.primary.opacity(0.08))
-                                        .clipShape(Circle())
-                                        .foregroundColor(.secondary)
-                                }
-                                Spacer()
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 12, weight: .bold))
-                                    .foregroundColor(.secondary)
-                            }
+                    // 2. FLUJO QUINCENAL CON TOGGLE MODERNO (Estilo Referencia #2 "Women / Men" + Luma Progress)
+                    VStack(alignment: .leading, spacing: 14) {
+                        ModernSegmentedToggle(
+                            options: ["Quincena 1 (Día 10)", "Quincena 2 (Día 30)"],
+                            selection: $selectedQuincena
+                        )
 
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    Circle()
-                                        .fill(Color(hex: "#F43F5E").opacity(0.15))
-                                        .frame(width: 44, height: 44)
-                                    Image(systemName: "building.columns.fill")
-                                        .font(.system(size: 18, weight: .bold))
-                                        .foregroundColor(Color(hex: "#F43F5E"))
-                                }
-
+                        VStack(alignment: .leading, spacing: 12) {
+                            HStack(alignment: .firstTextBaseline) {
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text("Ahorro Corvanca")
-                                        .font(.system(size: 15, weight: .heavy, design: .rounded))
-                                        .foregroundColor(.primary)
-                                    Text("+$75.000 cada quincena")
+                                    Text(selectedQuincena == 0 ? "Ingreso neto Q1" : "Ingreso neto Q2")
                                         .font(.system(size: 12, weight: .medium, design: .rounded))
                                         .foregroundColor(.secondary)
+                                    Text(formatAmount(netoActual))
+                                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                                        .tracking(-0.5)
                                 }
 
                                 Spacer()
 
-                                Text(formatAmount(f.ahorroCorvanca))
-                                    .font(.system(size: 16, weight: .black, design: .rounded))
-                                    .foregroundColor(.primary)
+                                Text("\(libreActual >= 0 ? "+" : "-")\(formatAmount(abs(libreActual)))")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .padding(.horizontal, 11)
+                                    .padding(.vertical, 6)
+                                    .background(
+                                        (libreActual >= 0 ? FintechPalette.emeraldDeep : FintechPalette.coralDanger)
+                                            .opacity(0.14)
+                                    )
+                                    .foregroundColor(libreActual >= 0 ? FintechPalette.emeraldDeep : FintechPalette.coralDanger)
+                                    .clipShape(Capsule())
                             }
-                        }
-                        .padding(18)
-                        .liquidGlass(cornerRadius: 28)
-                    }
-                    .buttonStyle(LiquidScaleButtonStyle())
 
-                    // 3. BENTO GRID 2 COLUMNAS: ANALYTICS BARRAS + LIQUIDEZ Q1/Q2 (Referencia #2 Algbra)
-                    HStack(spacing: 14) {
-                        // Tarjeta Izquierda: Analytics con 5 Barras Píldora Verticales
-                        VStack(alignment: .leading, spacing: 12) {
-                            Text("Presupuesto")
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
+                            LiquidProgressBar(
+                                progress: ratioGastoNeto,
+                                colors: libreActual >= 0
+                                    ? [Color(hex: "#8B6FD1"), Color(hex: "#5B4AE6")]
+                                    : [Color(hex: "#F97316"), Color(hex: "#EF4444")],
+                                height: 7
+                            )
 
-                            HStack(alignment: .bottom, spacing: 7) {
-                                VerticalPillBar(ratio: 0.45, color: Color(hex: "#38BDF8"))
-                                VerticalPillBar(ratio: 0.82, color: Color(hex: "#2563EB"))
-                                VerticalPillBar(ratio: 0.56, color: Color(hex: "#38BDF8"))
-                                VerticalPillBar(ratio: 0.94, color: Color(hex: "#4F46E5"))
-                                VerticalPillBar(ratio: 0.68, color: Color(hex: "#10B981"))
-                            }
-                            .frame(height: 78)
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(formatAmount(f.totalGastosQuincena))
-                                    .font(.system(size: 17, weight: .black, design: .rounded))
-                                    .minimumScaleFactor(0.75)
-                                    .lineLimit(1)
-                                Text("Gastos por quincena")
-                                    .font(.system(size: 11, weight: .semibold, design: .rounded))
+                            HStack {
+                                Text("Gastos fijos: \(formatAmount(f.totalGastosQuincena))")
+                                    .font(.system(size: 12, weight: .medium, design: .rounded))
                                     .foregroundColor(.secondary)
-                            }
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .liquidGlass(cornerRadius: 28)
-
-                        // Tarjeta Derecha: Liquidez Q1 vs Q2
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("Liquidez Q1/Q2")
-                                .font(.system(size: 14, weight: .heavy, design: .rounded))
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("1ra Quincena (Neto)")
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .foregroundColor(.secondary)
-                                Text(formatAmount(f.netoQ1))
-                                    .font(.system(size: 15, weight: .black, design: .rounded))
-                                Text("\(f.flujoQ1 >= 0 ? "+" : "-")\(abs(f.flujoQ1).copFormatted) libre")
-                                    .font(.system(size: 10, weight: .heavy, design: .rounded))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 3)
-                                    .background(Color(hex: "#10B981").opacity(0.16))
-                                    .foregroundColor(Color(hex: "#10B981"))
-                                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            }
-
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("2da Quincena (Base)")
-                                    .font(.system(size: 10, weight: .bold, design: .rounded))
-                                    .foregroundColor(.secondary)
-                                Text("\(f.flujoQ2 >= 0 ? "+" : "-")\(abs(f.flujoQ2).copFormatted) \(f.flujoQ2 >= 0 ? "libre" : "déficit")")
-                                    .font(.system(size: 13, weight: .black, design: .rounded))
-                                    .foregroundColor(Color(hex: "#F43F5E"))
-                            }
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(9)
-                            .background(Color(hex: "#F43F5E").opacity(0.10))
-                            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(16)
-                        .liquidGlass(cornerRadius: 28)
-                    }
-
-                    // 4. ACTIVIDAD RECIENTE (3 MOVIMIENTOS + "Ver todos" estilo Referencia #4 Monzo)
-                    VStack(alignment: .leading, spacing: 12) {
-                        HStack {
-                            Text("Actividad")
-                                .font(.system(size: 15, weight: .heavy, design: .rounded))
-                            Spacer()
-                            Button {
-                                showAllHistorial = true
-                            } label: {
-                                Image(systemName: "ellipsis")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundColor(Color(hex: "#4F46E5"))
-                            }
-                        }
-
-                        ForEach(Array(f.historial.prefix(3).enumerated()), id: \.offset) { _, item in
-                            HStack(spacing: 12) {
-                                ZStack {
-                                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                                        .fill(item.tipo == "ahorro" ? Color(hex: "#10B981") : Color(hex: "#4F46E5"))
-                                        .frame(width: 36, height: 36)
-                                    Image(systemName: item.tipo == "ahorro" ? "plus" : "checkmark")
-                                        .font(.system(size: 14, weight: .black))
-                                        .foregroundColor(.white)
-                                }
-
-                                VStack(alignment: .leading, spacing: 2) {
-                                    Text(item.concepto)
-                                        .font(.system(size: 14, weight: .bold, design: .rounded))
-                                    Text(item.fecha)
-                                        .font(.system(size: 11, weight: .medium, design: .rounded))
-                                        .foregroundColor(.secondary)
-                                }
-
                                 Spacer()
-
-                                Text("\(item.tipo == "ahorro" ? "+" : "-")\(formatAmount(item.monto))")
-                                    .font(.system(size: 14, weight: .black, design: .rounded))
-                                    .foregroundColor(item.tipo == "ahorro" ? Color(hex: "#10B981") : .primary)
+                                Text(libreActual >= 0 ? "Saldo libre" : "Déficit quincenal")
+                                    .font(.system(size: 12, weight: .bold, design: .rounded))
+                                    .foregroundColor(libreActual >= 0 ? .primary : FintechPalette.coralDanger)
                             }
-                            .padding(.vertical, 4)
                         }
-
-                        Button {
-                            vm.triggerHaptic(.light)
-                            showAllHistorial = true
-                        } label: {
-                            Text("Ver todos los \(f.historial.count) movimientos")
-                                .font(.system(size: 13, weight: .heavy, design: .rounded))
-                                .foregroundColor(Color(hex: "#0284C7"))
-                                .padding(.top, 4)
-                        }
+                        .padding(.top, 4)
                     }
                     .padding(18)
                     .liquidGlass(cornerRadius: 28)
+
+                    // 3. INSIGHT BANNER SUAVE DE CORVANCA Y DEUDAS (Estilo "Your credit is looking good" en Luma)
+                    VStack(spacing: 10) {
+                        SoftInsightBanner(
+                            icon: "building.columns.fill",
+                            title: "Ahorro Corvanca · \(formatAmount(f.ahorroCorvanca))",
+                            subtitle: "+$150.000 mensuales · Ver proyección de crecimiento",
+                            accent: FintechPalette.emeraldDeep
+                        ) {
+                            selectedTab = 4
+                        }
+
+                        SoftInsightBanner(
+                            icon: "shield.lefthalf.filled",
+                            title: "Deuda pendiente · \(formatAmount(f.totalDeudaPendiente))",
+                            subtitle: "\(f.deudasLista.count) créditos activos · \(String(format: "%.1f%%", pctDeudaPagada)) pagado",
+                            accent: FintechPalette.lavenderAccent
+                        ) {
+                            selectedTab = 3
+                        }
+                    }
+
+                    // 4. ACTIVIDAD RECIENTE ESTILO LUMA (Lista unificada con separadores finos)
+                    VStack(alignment: .leading, spacing: 12) {
+                        HStack {
+                            Text("Actividad reciente")
+                                .font(.system(size: 17, weight: .bold, design: .rounded))
+                            Spacer()
+                            Button {
+                                vm.triggerHaptic(.light)
+                                showAllHistorial = true
+                            } label: {
+                                Text("Ver todo")
+                                    .font(.system(size: 13, weight: .semibold, design: .rounded))
+                                    .foregroundColor(FintechPalette.lavenderAccent)
+                            }
+                        }
+                        .padding(.horizontal, 4)
+
+                        VStack(spacing: 0) {
+                            ForEach(Array(f.historial.prefix(4).enumerated()), id: \.offset) { idx, item in
+                                HStack(spacing: 14) {
+                                    ZStack {
+                                        Circle()
+                                            .fill(
+                                                item.tipo == "ahorro"
+                                                    ? FintechPalette.emeraldDeep.opacity(0.12)
+                                                    : FintechPalette.lavenderAccent.opacity(0.12)
+                                            )
+                                            .frame(width: 42, height: 42)
+                                        Image(systemName: item.tipo == "ahorro" ? "arrow.down.left" : (item.tipo == "tarjeta" ? "creditcard" : "checkmark"))
+                                            .font(.system(size: 15, weight: .semibold))
+                                            .foregroundColor(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : FintechPalette.lavenderAccent)
+                                    }
+
+                                    VStack(alignment: .leading, spacing: 3) {
+                                        Text(item.concepto)
+                                            .font(.system(size: 14, weight: .semibold, design: .rounded))
+                                            .lineLimit(1)
+                                        Text(item.fecha)
+                                            .font(.system(size: 12, weight: .regular, design: .rounded))
+                                            .foregroundColor(.secondary)
+                                    }
+
+                                    Spacer()
+
+                                    VStack(alignment: .trailing, spacing: 3) {
+                                        Text("\(item.tipo == "ahorro" ? "+" : "-")\(formatAmount(item.monto))")
+                                            .font(.system(size: 14, weight: .bold, design: .rounded))
+                                            .foregroundColor(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : .primary)
+                                        Text(item.tipo == "ahorro" ? "Ahorro" : (item.tipo == "tarjeta" ? "Tarjeta" : "Abono"))
+                                            .font(.system(size: 11, weight: .medium, design: .rounded))
+                                            .foregroundColor(.secondary)
+                                    }
+                                }
+                                .padding(.horizontal, 16)
+                                .padding(.vertical, 14)
+
+                                if idx < min(3, f.historial.count - 1) {
+                                    Divider()
+                                        .padding(.leading, 72)
+                                        .opacity(0.45)
+                                }
+                            }
+                        }
+                        .liquidGlass(cornerRadius: 24)
+                    }
                 }
                 .padding(.horizontal, 16)
                 .padding(.top, 8)
-                .padding(.bottom, 105)
+                .padding(.bottom, 130)
             }
             .refreshable {
                 await vm.fetchAllData()
@@ -342,7 +337,7 @@ struct ResumenView: View {
                         HStack(spacing: 12) {
                             Image(systemName: item.tipo == "ahorro" ? "building.columns.circle.fill" : "checkmark.circle.fill")
                                 .font(.system(size: 22))
-                                .foregroundStyle(item.tipo == "ahorro" ? Color(hex: "#10B981") : Color(hex: "#4F46E5"))
+                                .foregroundStyle(item.tipo == "ahorro" ? FintechPalette.emeraldDeep : FintechPalette.lavenderAccent)
 
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(item.concepto)
@@ -382,38 +377,31 @@ struct ResumenView: View {
 struct QuickActionTile: View {
     let title: String
     let icon: String
+    var tint: Color = .primary
     let action: () -> Void
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 6) {
+            VStack(spacing: 7) {
                 Image(systemName: icon)
-                    .font(.system(size: 18, weight: .bold))
+                    .font(.system(size: 18, weight: .semibold))
+                    .foregroundColor(colorScheme == .dark ? .white : tint)
                 Text(title)
-                    .font(.system(size: 11, weight: .heavy, design: .rounded))
+                    .font(.system(size: 12, weight: .semibold, design: .rounded))
+                    .foregroundColor(.primary)
             }
             .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-            .background(Color.primary.opacity(0.06))
-            .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .padding(.vertical, 14)
+            .background(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .fill(colorScheme == .dark ? Color.white.opacity(0.06) : Color.black.opacity(0.035))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.05), lineWidth: 1)
+            )
         }
         .buttonStyle(LiquidScaleButtonStyle())
-    }
-}
-
-struct VerticalPillBar: View {
-    let ratio: CGFloat
-    let color: Color
-
-    var body: some View {
-        GeometryReader { geo in
-            ZStack(alignment: .bottom) {
-                Capsule()
-                    .fill(Color.primary.opacity(0.07))
-                Capsule()
-                    .fill(color)
-                    .frame(height: max(10, geo.size.height * ratio))
-            }
-        }
     }
 }

@@ -11,7 +11,7 @@ struct MisFinanzasApp: App {
                 if vm.isUnlocked {
                     MainTabView()
                         .environmentObject(vm)
-                        .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                        .transition(.opacity.combined(with: .scale(scale: 0.98)))
                 } else {
                     LockScreenView()
                         .environmentObject(vm)
@@ -26,13 +26,13 @@ struct MisFinanzasApp: App {
     }
 }
 
-// MARK: - Pantalla de Desbloqueo iOS 27 "Liquid Glass" (Face ID + Teclado Circular de Cristal)
+// MARK: - Pantalla de Desbloqueo Luxury Obsidian + Liquid Glass (Inspirada en Referencia #1 Apeex Wallet)
 struct LockScreenView: View {
     @EnvironmentObject var vm: FinanzasViewModel
     @State private var enteredPin: String = ""
     @State private var shakeOffset: CGFloat = 0
 
-    private let keypadRows: [[ KeypadKey ]] = [
+    private let keypadRows: [[KeypadKey]] = [
         [.init(digit: "1", letters: " "), .init(digit: "2", letters: "ABC"), .init(digit: "3", letters: "DEF")],
         [.init(digit: "4", letters: "GHI"), .init(digit: "5", letters: "JKL"), .init(digit: "6", letters: "MNO")],
         [.init(digit: "7", letters: "PQRS"), .init(digit: "8", letters: "TUV"), .init(digit: "9", letters: "WXYZ")]
@@ -46,89 +46,75 @@ struct LockScreenView: View {
 
     var body: some View {
         ZStack {
-            LiquidGlassBackground()
+            // Fondo Obsidian Luxury estilo Apeex Wallet (Referencia #1)
+            Color(hex: "#0A0B0F")
+                .ignoresSafeArea()
 
-            VStack(spacing: 26) {
-                Spacer(minLength: 20)
+            // Rayos diagonales metálicos sutiles (Firma visual de Referencia #1)
+            GeometryReader { geo in
+                ZStack {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.035))
+                        .frame(width: geo.size.width * 1.6, height: 14)
+                        .rotationEffect(.degrees(-32))
+                        .offset(x: 40, y: geo.size.height * 0.72)
 
-                // Emblema Oficial AW (favicon.ico + aw.png) con refracción Liquid Glass
-                VStack(spacing: 8) {
-                    ZStack {
-                        Circle()
-                            .fill(
-                                RadialGradient(
-                                    colors: [
-                                        Color(hex: "#CD1713").opacity(0.50),
-                                        Color(hex: "#6366F1").opacity(0.25),
-                                        Color.clear
-                                    ],
-                                    center: .center,
-                                    startRadius: 6,
-                                    endRadius: 58
-                                )
+                    Rectangle()
+                        .fill(Color.white.opacity(0.025))
+                        .frame(width: geo.size.width * 1.6, height: 6)
+                        .rotationEffect(.degrees(-32))
+                        .offset(x: 60, y: geo.size.height * 0.77)
+
+                    Circle()
+                        .fill(
+                            RadialGradient(
+                                colors: [Color(hex: "#7C5CE0").opacity(0.22), Color.clear],
+                                center: .center,
+                                startRadius: 10,
+                                endRadius: 210
                             )
-                            .frame(width: 112, height: 112)
+                        )
+                        .frame(width: 380, height: 380)
+                        .offset(x: 0, y: -geo.size.height * 0.25)
+                }
+            }
+            .ignoresSafeArea()
 
-                        AWLogoView(size: 82, cornerRadius: 24)
-                            .shadow(color: Color(hex: "#CD1713").opacity(0.45), radius: 18, y: 8)
+            VStack(spacing: 24) {
+                Spacer(minLength: 16)
+
+                // Emblema AW limpio y elegante
+                VStack(spacing: 12) {
+                    AWLogoView(size: 74, cornerRadius: 22)
+                        .shadow(color: Color(hex: "#CD1713").opacity(0.35), radius: 22, y: 10)
+
+                    VStack(spacing: 4) {
+                        Text("Mis Finanzas")
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
+                            .foregroundColor(.white)
+
+                        Text(vm.errorMessage ?? "Ingresa tu PIN o usa Face ID")
+                            .font(.system(size: 13, weight: .medium, design: .rounded))
+                            .foregroundColor(vm.errorMessage != nil ? Color(hex: "#F87171") : Color.white.opacity(0.55))
                     }
-
-                    AWDesignBannerView(height: 18)
-                        .opacity(0.85)
                 }
 
-                // Saludo y estado
-                VStack(spacing: 6) {
-                    Text("Hola, Andrés")
-                        .font(.system(size: 28, weight: .heavy, design: .rounded))
-                        .foregroundColor(.primary)
-
-                    Text(vm.errorMessage ?? "Ingresa tu código o usa Face ID")
-                        .font(.system(size: 14, weight: .medium, design: .rounded))
-                        .foregroundColor(vm.errorMessage != nil ? Color(hex: "#F87171") : .secondary)
-                }
-
-                // Indicadores de PIN de Cristal Líquido (4 Orbes)
-                HStack(spacing: 20) {
+                // Indicadores de PIN minimalistas
+                HStack(spacing: 18) {
                     ForEach(0..<4, id: \.self) { index in
                         let isFilled = index < enteredPin.count
-                        ZStack {
-                            Circle()
-                                .fill(.ultraThinMaterial)
-                                .frame(width: 18, height: 18)
-
-                            Circle()
-                                .fill(
-                                    isFilled
-                                        ? LinearGradient(
-                                            colors: [Color(hex: "#818CF8"), Color(hex: "#06B6D4")],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                        : LinearGradient(
-                                            colors: [Color.clear, Color.clear],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        )
-                                )
-                                .frame(width: 18, height: 18)
-
-                            Circle()
-                                .strokeBorder(
-                                    isFilled ? Color.white.opacity(0.85) : Color.primary.opacity(0.28),
-                                    lineWidth: 1.3
-                                )
-                                .frame(width: 18, height: 18)
-                        }
-                        .scaleEffect(isFilled ? 1.15 : 1.0)
-                        .shadow(color: isFilled ? Color(hex: "#6366F1").opacity(0.65) : .clear, radius: 8)
-                        .animation(.spring(response: 0.25, dampingFraction: 0.6), value: enteredPin.count)
+                        Circle()
+                            .fill(isFilled ? Color.white : Color.white.opacity(0.14))
+                            .frame(width: 14, height: 14)
+                            .scaleEffect(isFilled ? 1.18 : 1.0)
+                            .shadow(color: isFilled ? Color.white.opacity(0.45) : .clear, radius: 6)
+                            .animation(.spring(response: 0.24, dampingFraction: 0.65), value: enteredPin.count)
                     }
                 }
                 .offset(x: shakeOffset)
                 .padding(.vertical, 6)
 
-                // Teclado Numérico Circular Liquid Glass (Estilo iOS Lock Screen)
+                // Teclado Numérico Circular Liquid Glass
                 VStack(spacing: 16) {
                     ForEach(0..<keypadRows.count, id: \.self) { rowIdx in
                         HStack(spacing: 24) {
@@ -140,7 +126,6 @@ struct LockScreenView: View {
                         }
                     }
 
-                    // Fila inferior: Face ID | 0 | Borrar
                     HStack(spacing: 24) {
                         Button {
                             vm.triggerHaptic(.light)
@@ -148,21 +133,14 @@ struct LockScreenView: View {
                         } label: {
                             ZStack {
                                 Circle()
-                                    .fill(.ultraThinMaterial)
-                                    .frame(width: 76, height: 76)
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(width: 74, height: 74)
                                 Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [Color.white.opacity(0.42), Color.white.opacity(0.08)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 1.1
-                                    )
-                                    .frame(width: 76, height: 76)
+                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                                    .frame(width: 74, height: 74)
                                 Image(systemName: "faceid")
-                                    .font(.system(size: 28, weight: .medium))
-                                    .foregroundColor(Color(hex: "#818CF8"))
+                                    .font(.system(size: 26, weight: .medium))
+                                    .foregroundColor(.white)
                             }
                         }
                         .buttonStyle(LiquidScaleButtonStyle())
@@ -179,21 +157,14 @@ struct LockScreenView: View {
                         } label: {
                             ZStack {
                                 Circle()
-                                    .fill(.ultraThinMaterial)
-                                    .frame(width: 76, height: 76)
+                                    .fill(Color.white.opacity(0.08))
+                                    .frame(width: 74, height: 74)
                                 Circle()
-                                    .strokeBorder(
-                                        LinearGradient(
-                                            colors: [Color.white.opacity(0.35), Color.white.opacity(0.06)],
-                                            startPoint: .topLeading,
-                                            endPoint: .bottomTrailing
-                                        ),
-                                        lineWidth: 1.1
-                                    )
-                                    .frame(width: 76, height: 76)
-                                Image(systemName: enteredPin.isEmpty ? "lock.shield.fill" : "delete.left.fill")
-                                    .font(.system(size: 23, weight: .semibold))
-                                    .foregroundColor(.primary.opacity(0.8))
+                                    .strokeBorder(Color.white.opacity(0.15), lineWidth: 1)
+                                    .frame(width: 74, height: 74)
+                                Image(systemName: enteredPin.isEmpty ? "lock.shield" : "delete.left")
+                                    .font(.system(size: 22, weight: .medium))
+                                    .foregroundColor(.white.opacity(0.85))
                             }
                         }
                         .buttonStyle(LiquidScaleButtonStyle())
@@ -201,7 +172,7 @@ struct LockScreenView: View {
                 }
                 .padding(.top, 4)
 
-                Spacer(minLength: 24)
+                Spacer(minLength: 20)
             }
             .padding(.horizontal, 28)
         }
@@ -240,61 +211,42 @@ struct LockScreenView: View {
     }
 }
 
-// MARK: - Botón Individual del Teclado Circular Liquid Glass
 struct LiquidKeypadButton: View {
     let digit: String
     let letters: String
     let action: () -> Void
-    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         Button(action: action) {
             ZStack {
                 Circle()
-                    .fill(.ultraThinMaterial)
-                    .frame(width: 76, height: 76)
-
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.10 : 0.65),
-                                Color.white.opacity(0.01)
-                            ],
-                            startPoint: .topLeading,
-                            endPoint: .bottomTrailing
-                        )
-                    )
-                    .frame(width: 76, height: 76)
+                    .fill(Color.white.opacity(0.09))
+                    .frame(width: 74, height: 74)
 
                 Circle()
                     .strokeBorder(
                         LinearGradient(
-                            colors: [
-                                Color.white.opacity(colorScheme == .dark ? 0.45 : 0.90),
-                                Color.white.opacity(colorScheme == .dark ? 0.08 : 0.25)
-                            ],
+                            colors: [Color.white.opacity(0.24), Color.white.opacity(0.06)],
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        lineWidth: 1.2
+                        lineWidth: 1
                     )
-                    .frame(width: 76, height: 76)
+                    .frame(width: 74, height: 74)
 
                 VStack(spacing: 0) {
                     Text(digit)
-                        .font(.system(size: 30, weight: .semibold, design: .rounded))
-                        .foregroundColor(.primary)
+                        .font(.system(size: 28, weight: .medium, design: .rounded))
+                        .foregroundColor(.white)
 
                     if !letters.trimmingCharacters(in: .whitespaces).isEmpty {
                         Text(letters)
-                            .font(.system(size: 9, weight: .bold, design: .rounded))
-                            .tracking(1.5)
-                            .foregroundColor(.secondary)
+                            .font(.system(size: 9, weight: .semibold, design: .rounded))
+                            .tracking(1.4)
+                            .foregroundColor(.white.opacity(0.45))
                     }
                 }
             }
-            .shadow(color: Color.black.opacity(colorScheme == .dark ? 0.28 : 0.06), radius: 10, y: 5)
         }
         .buttonStyle(LiquidScaleButtonStyle())
     }
