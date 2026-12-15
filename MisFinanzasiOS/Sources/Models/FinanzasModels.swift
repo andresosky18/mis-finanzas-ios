@@ -154,12 +154,75 @@ struct GastoTarjetaItem: Codable, Identifiable {
     var comercio: String
     var monto: Double
     var categoria: String
-    var tarjeta: String      // Ej: "Débito Bancolombia", "Crédito Nu", "Nequi / Débito"
+    var tarjeta: String      // Ej: "Nu Débito ••3712", "Débito Bancolombia", "Nequi"
     var metodo: String       // Ej: "Apple Watch", "Apple Pay", "Tarjeta Física"
     var esCredito: Bool
 
     var categoriaEnum: CategoriaTarjeta {
         CategoriaTarjeta.detectar(desde: comercio, categoriaExplicita: categoria)
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case id, fecha, comercio, monto, categoria, tarjeta, metodo, esCredito
+        case esCreditoSnake = "es_credito"
+    }
+
+    init(
+        id: String,
+        fecha: String,
+        comercio: String,
+        monto: Double,
+        categoria: String,
+        tarjeta: String,
+        metodo: String,
+        esCredito: Bool
+    ) {
+        self.id = id
+        self.fecha = fecha
+        self.comercio = comercio
+        self.monto = monto
+        self.categoria = categoria
+        self.tarjeta = tarjeta
+        self.metodo = metodo
+        self.esCredito = esCredito
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = (try? c.decode(String.self, forKey: .id)) ?? UUID().uuidString
+        fecha = (try? c.decode(String.self, forKey: .fecha)) ?? ""
+        comercio = (try? c.decode(String.self, forKey: .comercio)) ?? "Compra con Tarjeta"
+        if let mDouble = try? c.decode(Double.self, forKey: .monto) {
+            monto = mDouble
+        } else if let mInt = try? c.decode(Int.self, forKey: .monto) {
+            monto = Double(mInt)
+        } else if let mStr = try? c.decode(String.self, forKey: .monto) {
+            monto = Double(mStr) ?? 0
+        } else {
+            monto = 0
+        }
+        categoria = (try? c.decode(String.self, forKey: .categoria)) ?? "Otros"
+        tarjeta = (try? c.decode(String.self, forKey: .tarjeta)) ?? "Débito Nu"
+        metodo = (try? c.decode(String.self, forKey: .metodo)) ?? "Apple Pay"
+        if let b1 = try? c.decode(Bool.self, forKey: .esCredito) {
+            esCredito = b1
+        } else if let b2 = try? c.decode(Bool.self, forKey: .esCreditoSnake) {
+            esCredito = b2
+        } else {
+            esCredito = tarjeta.localizedCaseInsensitiveContains("crédito") || tarjeta.localizedCaseInsensitiveContains("credito")
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(id, forKey: .id)
+        try c.encode(fecha, forKey: .fecha)
+        try c.encode(comercio, forKey: .comercio)
+        try c.encode(monto, forKey: .monto)
+        try c.encode(categoria, forKey: .categoria)
+        try c.encode(tarjeta, forKey: .tarjeta)
+        try c.encode(metodo, forKey: .metodo)
+        try c.encode(esCredito, forKey: .esCredito)
     }
 }
 

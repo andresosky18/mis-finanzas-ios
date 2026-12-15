@@ -537,9 +537,7 @@ final class FinanzasViewModel: ObservableObject {
             request.httpMethod = "POST"
             request.setValue("application/x-www-form-urlencoded; charset=utf-8", forHTTPHeaderField: "Content-Type")
             let bodyString = formParams.map { key, val in
-                let k = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-                let v = val.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? val
-                return "\(k)=\(v)"
+                return "\(RegistroPagosWalletEngine.formEncode(key))=\(RegistroPagosWalletEngine.formEncode(val))"
             }.joined(separator: "&")
             request.httpBody = bodyString.data(using: .utf8)
         } else {
@@ -889,6 +887,7 @@ final class FinanzasViewModel: ObservableObject {
     // MARK: - Automatización Apple Pay / Apple Watch / Captura OCR (misfinanzas://pay?texto=...)
     func handleIncomingURL(_ url: URL) {
         guard url.scheme?.lowercased() == "misfinanzas" else { return }
+        RegistroPagosWalletEngine.logDebug("URL recibida: \(url.absoluteString.prefix(120))")
 
         // Siempre desbloquear e ir a la pestaña Tarjetas cuando viene desde el Atajo
         isUnlocked = true

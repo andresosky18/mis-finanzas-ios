@@ -5,8 +5,23 @@ import UserNotifications
 // MARK: - Motor Compartido de Registro Real de Pagos (Apple Watch, Tarjeta Física, QR, Correo, SMS, Push)
 enum RegistroPagosWalletEngine {
     static let storageKey = "finanzas_personal_cache_v5_xoje"
+    static let debugLogKey = "finanzas_last_shortcut_debug_v1"
     static let notificationName = Notification.Name("MisFinanzasDidReceiveWalletPayment")
     static let liveWebhookURL = "http://pagos.xo.je/api_finanzas.php"
+
+    static func logDebug(_ msg: String) {
+        let fmt = DateFormatter()
+        fmt.dateFormat = "dd/MM HH:mm:ss"
+        let line = "[\(fmt.string(from: Date()))] \(msg)"
+        UserDefaults.standard.set(line, forKey: debugLogKey)
+        UserDefaults.standard.synchronize()
+    }
+
+    static func formEncode(_ value: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-._~")
+        return value.addingPercentEncoding(withAllowedCharacters: allowed) ?? value
+    }
 
     struct PagoDetectado: Equatable {
         let comercio: String
@@ -511,9 +526,7 @@ enum RegistroPagosWalletEngine {
                 "metodo": mov.metodo
             ]
             let body = params.map { k, v in
-                let ke = k.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? k
-                let ve = v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? v
-                return "\(ke)=\(ve)"
+                return "\(formEncode(k))=\(formEncode(v))"
             }.joined(separator: "&")
             req.httpBody = body.data(using: .utf8)
 
@@ -522,15 +535,20 @@ enum RegistroPagosWalletEngine {
         }
 
         do {
-            let text = try await sendPost(cookie: cachedCookie)
+            var text = try await sendPost(cookie: cachedCookie)
             if text.contains("slowAES.decrypt") || text.contains("/aes.js"),
                let newCookie = InfinityFreeAESDecryptor.extractTestCookie(from: text) {
                 cachedCookie = newCookie
                 UserDefaults.standard.set(newCookie, forKey: "pagos_xoje_test_cookie")
-                _ = try await sendPost(cookie: newCookie)
+                text = try await sendPost(cookie: newCookie)
+            }
+            if text.contains("\"ok\":true") {
+                logDebug("OK servidor: \(mov.comercio) \(mov.monto.copFormatted) (\(mov.tarjeta))")
+            } else {
+                logDebug("Guardado local (respuesta servidor inesperada)")
             }
         } catch {
-            // Queda en caché local y se sube automáticamente al abrir la app
+            logDebug("Guardado local (sin red): \(error.localizedDescription)")
         }
     }
 }
@@ -543,6 +561,7 @@ struct RegistrarPagoWalletIntent: AppIntent {
         "Guarda automáticamente tus pagos de Apple Watch, Apple Pay, Tarjeta Física o QR en segundo plano incluso con el iPhone bloqueado."
     )
     static var openAppWhenRun: Bool = false
+    static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 
     @Parameter(title: "Monto", default: "")
     var monto: String
@@ -550,7 +569,7 @@ struct RegistrarPagoWalletIntent: AppIntent {
     @Parameter(title: "Comercio", default: "Compra Apple Pay")
     var comercio: String
 
-    @Parameter(title: "Tarjeta", default: "Débito Nu")
+    @Parameter(title: "Tarjeta", default: "Nu Débito")
     var tarjeta: String
 
     @Parameter(title: "Método", default: "Apple Watch / Pay")
@@ -563,6 +582,7 @@ struct RegistrarPagoWalletIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        RegistroPagosWalletEngine.logDebug("Intent Wallet recibido → monto='\(monto)' comercio='\(comercio)' tarjeta='\(tarjeta)'")
         let montoDirecto = RegistroPagosWalletEngine.limpiarNumeroCOP(monto)
 
         // Si viene monto directo desde la Automatización de Wallet ('Transacción' -> Monto + Comercio + Tarjeta)
@@ -614,6 +634,7 @@ struct RegistrarPagoTextoBancarioIntent: AppIntent {
         "Extrae y guarda compras desde una captura de notificaciones de Wallet/Nu, SMS o comprobante QR sin abrir la app."
     )
     static var openAppWhenRun: Bool = false
+    static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 
     @Parameter(title: "Texto de la Notificación o Captura")
     var textoNotificacion: String
@@ -623,6 +644,7 @@ struct RegistrarPagoTextoBancarioIntent: AppIntent {
     }
 
     func perform() async throws -> some IntentResult & ProvidesDialog {
+        RegistroPagosWalletEngine.logDebug("Intent Texto recibido → '\(textoNotificacion.prefix(80))'")
         let detectados = RegistroPagosWalletEngine.extraerTodosLosPagosDeTexto(textoNotificacion)
         guard !detectados.isEmpty else {
             return .result(dialog: "No se encontró un monto en pesos ($) dentro del texto recibido.")

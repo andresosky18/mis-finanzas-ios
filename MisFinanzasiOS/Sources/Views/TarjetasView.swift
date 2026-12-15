@@ -802,6 +802,21 @@ struct TarjetasView: View {
                                 UIApplication.shared.open(shortcutsURL)
                             }
                         }
+
+                        // Diagnóstico en vivo del último evento recibido de Apple Watch / Atajos
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("DIAGNÓSTICO EN VIVO DE ATAJOS")
+                                .font(.system(size: 10, weight: .bold, design: .rounded))
+                                .tracking(1.0)
+                                .foregroundColor(.secondary)
+                            Text(UserDefaults.standard.string(forKey: RegistroPagosWalletEngine.debugLogKey) ?? "Aún no ha llegado ningún evento desde Atajos / Wallet. Verifica que tu automatización use la acción nativa 'Registrar Pago con Tarjeta o Apple Watch' de Mis Finanzas.")
+                                .font(.system(size: 12, weight: .medium, design: .monospaced))
+                                .foregroundColor(.primary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14)
+                        .background(Color.primary.opacity(0.05))
+                        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
                     }
                     .padding(20)
                 }
